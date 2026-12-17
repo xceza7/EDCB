@@ -8,7 +8,7 @@ namespace EpgTimer
     public class RecInfoItem : DataListItemBase
     {
         public RecInfoItem() { }
-        public RecInfoItem(RecFileInfo item) { RecInfo = item; }
+        public RecInfoItem(RecFileInfo info) { RecInfo = info; }
 
         public RecFileInfo RecInfo { get; private set; }
         public override ulong KeyID { get { return RecInfo == null ? 0 : RecInfo.ID; } }
@@ -74,6 +74,10 @@ namespace EpgTimer
         public string RecFilePath
         {
             get { return RecInfo.RecFilePath; }
+        }
+        public string ReplacedRecFilePath
+        {
+            get { return CommonManager.ReplaceRecFilePath(RecInfo.RecFilePath); }
         }
         public override Brush BackColor
         {

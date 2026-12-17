@@ -670,11 +670,25 @@ namespace EpgTimer
         {
             Save_ProgramText(ConvertProgramText(info, EventInfoTextMode.AllForProgramText), string.IsNullOrEmpty(filename) ? info.DataTitle : filename);
         }
+        private static string saveProgramTextDirectory;
         public static void Save_ProgramText(string text, string filename = "")
         {
             var dlg = new Microsoft.Win32.SaveFileDialog();
+
+            var filebase = Path.GetFileName(filename);
+            if (string.IsNullOrWhiteSpace(filebase)) filebase = "a";
+            filename = filebase + ".program.txt";
+
+            if (saveProgramTextDirectory != null)
+            {
+                dlg.InitialDirectory = saveProgramTextDirectory;
+                for (int i = 1; File.Exists(Path.Combine(saveProgramTextDirectory, filename)); i++)
+                {
+                    filename = filebase + "(" + i + ").program.txt";
+                }
+            }
             dlg.DefaultExt = ".txt";
-            dlg.FileName = string.IsNullOrEmpty(filename) ? "a" : Path.GetFileName(filename) + ".program.txt";
+            dlg.FileName = filename;
             dlg.Filter = "txt Files|*.txt|all Files|*.*";
             if (dlg.ShowDialog() == true)
             {
@@ -684,6 +698,7 @@ namespace EpgTimer
                     {
                         file.Write(text);
                     }
+                    saveProgramTextDirectory = Path.GetDirectoryName(dlg.FileName);
                 }
                 catch (Exception ex) { MessageBox.Show(ex.ToString()); }
             }
@@ -1150,7 +1165,7 @@ namespace EpgTimer
                             {
                                 try
                                 {
-                                    using (Process.Start(((Hyperlink)sender).NavigateUri.ToString())) { }
+                                    using (Process.Start(new ProcessStartInfo(((Hyperlink)sender).NavigateUri.ToString()) { UseShellExecute = true })) { }
                                 }
                                 catch (Exception ex) { MessageBox.Show(ex.ToString()); }
                             };
@@ -1319,13 +1334,26 @@ namespace EpgTimer
             }
         }
 
+        private static Dictionary<char, List<KeyValuePair<string, string>>> replaceRecFilePathDictionary = null;
+        public static Dictionary<char, List<KeyValuePair<string, string>>> ReplaceRecFilePathDictionary
+        {
+            set { replaceRecFilePathDictionary = value; }
+            get
+            {
+                if (replaceRecFilePathDictionary == null)
+                    replaceRecFilePathDictionary = CreateReplaceDictionary(Settings.Instance.FilePathReplacePattern);
+
+                return replaceRecFilePathDictionary;
+            }
+        }
+        public static string ReplaceRecFilePath(string path) { return ReplaceText(path, ReplaceRecFilePathDictionary); }
         public static string GetRecPath(string path, bool recFile)
         {
             if (!string.IsNullOrWhiteSpace(path))
             {
                 if (Settings.Instance.FilePathReplaceRecFile && recFile)
                 {
-                    path = ReplaceText(path, CreateReplaceDictionary(Settings.Instance.FilePathReplacePattern));
+                    path = ReplaceRecFilePath(path);
                 }
                 else if (Instance.NWMode && !path.StartsWith("\\\\", StringComparison.Ordinal))
                 {
@@ -1336,7 +1364,7 @@ namespace EpgTimer
             return path;
         }
 
-    public static void OpenRecFolder(string folderPath, bool recFile = true)
+        public static void OpenRecFolder(string folderPath, bool recFile = true)
         {
             try
             {
@@ -1352,8 +1380,9 @@ namespace EpgTimer
                 else
                 {
                     //オプションに応じて一つ上のフォルダから対象フォルダを選択した状態で開く。
+                    string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
                     string cmd = isFile == true || noParent == false && Settings.Instance.MenuSet.OpenParentFolder == true ? "/select," : "";
-                    using (Process.Start("EXPLORER.EXE", cmd + "\"" + path + "\"")) { }
+                    using (Process.Start(new ProcessStartInfo(explorer, cmd + "\"" + path + "\"") { UseShellExecute = false })) { }
                 }
             }
             catch (Exception ex) { MessageBox.Show(ex.ToString()); }
@@ -1384,7 +1413,7 @@ namespace EpgTimer
                         CreateSrvCtrl().SendNwPlayClose(info.ctrlID);
                         if (info.filePath != "")
                         {
-                            FilePlay(info.filePath, false);
+                            FilePlay(info.filePath, data.ReserveID, true);
                             return;
                         }
                     }
@@ -1397,62 +1426,68 @@ namespace EpgTimer
                 TVTestCtrl.StartStreamingPlay(null, data.ReserveID);
             }
         }
-        public void FilePlay(string filePath, bool recFile = true)
+        public void FilePlay(RecFileInfo data)
         {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(filePath) == true) return;
+            FilePlay(data.RecFilePath, data.ID);
+        }
+        public void FilePlay(string filePath, uint id, bool isReserve = false)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return;
 
-                if (Settings.Instance.FilePlay == false)
-                {
-                    TVTestCtrl.StartStreamingPlay(filePath, 0);
-                }
-                else
+            if (!Settings.Instance.FilePlay)
+            {
+                TVTestCtrl.StartStreamingPlay(filePath, 0);
+            }
+            else
+            {
+                var cmdLine = new string[] { Settings.Instance.FilePlayExe, Settings.Instance.FilePlayCmd };
+                cmdLine[1] = string.IsNullOrWhiteSpace(cmdLine[1]) ? "$FilePath$" : cmdLine[1];
+                var isCheckPath = cmdLine[1].Contains("$FilePath$") || cmdLine[1].Contains("$FileNameExt$");
+
+                string path = GetRecPath(filePath, !isReserve);
+                if (!File.Exists(path))
                 {
                     //録画フォルダと保存・共有フォルダが異なる場合($FileNameExt$運用など)で、
                     //コマンドラインの一部になるときは、ファイルの確認を未チェックとする。
-                    string path = GetRecPath(filePath, recFile);
-                    string playExe = Settings.Instance.FilePlayExe;
-                    string cmdLine = string.IsNullOrWhiteSpace(Settings.Instance.FilePlayCmd) == true ? "$FilePath$" : Settings.Instance.FilePlayCmd;
-
-                    if (File.Exists(path) == false)
+                    if (isCheckPath && !cmdLine[1].Contains("$FileNameExt$"))
                     {
-                        if (cmdLine.Contains("$FilePath$") == true && cmdLine.Contains("$FileNameExt$") == false)
-                        {
-                            MessageBox.Show("録画ファイルが見つかりません。\r\n\r\n" + path, "録画ファイルの再生", MessageBoxButton.OK, MessageBoxImage.Information);
-                            return;
-                        }
-                        path = filePath;
+                        MessageBox.Show("録画ファイルが見つかりません。\r\n\r\n" + path, "録画ファイルの再生", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
                     }
+                    path = filePath;
+                }
 
-                    //再生アプリ指定でコマンドラインとなる場合に、ファイル名のみのときは""を補う
-                    string mark = cmdLine.Trim() == "$FilePath$" ? "\"" : "";
-                    //'$'->'\t'は再帰的な展開を防ぐため
-                    cmdLine = cmdLine.Replace("$FileNameExt$", Path.GetFileName(path).Replace('$', '\t'));
-                    cmdLine = cmdLine.Replace("$FilePath$", path).Replace('\t', '$');
+                for (int i = 0; i < 2; i++)
+                {
+                    cmdLine[i] = Regex.Replace(cmdLine[i], "\\$" + (isReserve ? "RecInfo" : "Reserve") + "=[^$]*\\$", "");
+                    cmdLine[i] = Regex.Replace(cmdLine[i], "\\$" + (isReserve ? "Reserve" : "RecInfo") + "=([^$]*)\\$", m => m.Groups[1].Value.Replace("{}", id.ToString()));
+                }
 
-                    if (string.IsNullOrWhiteSpace(playExe) == true)
+                //再生アプリ指定でコマンドラインとなる場合に、ファイル名のみのときは""を補う
+                string mark = cmdLine[1].Trim() == "$FilePath$" ? "\"" : "";
+                //'$'->'\t'は再帰的な展開を防ぐため
+                cmdLine[1] = cmdLine[1].Replace("$FileNameExt$", Path.GetFileName(path).Replace('$', '\t'));
+                cmdLine[1] = cmdLine[1].Replace("$FilePath$", path).Replace('\t', '$');
+
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(cmdLine[0]))
                     {
-                        cmdLine = cmdLine.Replace("\"", "");//必要無いのに両端に""が付与されている時は削除する
-                        if (File.Exists(cmdLine) == false)
+                        cmdLine[1] = cmdLine[1].Replace("\"", "");//両端に""が付与されている時は削除する
+                        if (isCheckPath && !File.Exists(cmdLine[1]))
                         {
-                            MessageBox.Show("録画ファイルが見つかりません。\r\n\r\n" + cmdLine, "録画ファイルの再生", MessageBoxButton.OK, MessageBoxImage.Information);
+                            MessageBox.Show("録画ファイルが見つかりません。\r\n\r\n" + cmdLine[1], "録画ファイルの再生", MessageBoxButton.OK, MessageBoxImage.Information);
                             return;
                         }
-                        using (Process.Start(cmdLine)) { }
+                        using (Process.Start(new ProcessStartInfo(cmdLine[1]) { UseShellExecute = true })) { }
                     }
                     else
                     {
-                        if (File.Exists(playExe) == false)
-                        {
-                            MessageBox.Show("再生アプリが見つかりません。\r\n設定を確認してください。\r\n\r\n" + playExe, "録画ファイルの再生", MessageBoxButton.OK, MessageBoxImage.Information);
-                            return;
-                        }
-                        using (Process.Start(playExe, mark + cmdLine + mark)) { }
+                        using (Process.Start(new ProcessStartInfo(cmdLine[0], mark + cmdLine[1] + mark) { UseShellExecute = false })) { }
                     }
                 }
+                catch (Exception ex) { MessageBox.Show(ex.ToString()); }
             }
-            catch (Exception ex) { MessageBox.Show(ex.ToString()); }
         }
 
         const int NotifyLogMaxLocal = 8192 * 2;
@@ -1558,7 +1593,7 @@ namespace EpgTimer
             {
                 if (SrvSettingProcess == null || SrvSettingProcess.HasExited)
                 {
-                    SrvSettingProcess = Process.Start(Path.Combine(SettingPath.ModulePath, "EpgTimerSrv.exe"), "/setting");
+                    SrvSettingProcess = Process.Start(new ProcessStartInfo(Path.Combine(SettingPath.ModulePath, "EpgTimerSrv.exe"), "/setting") { UseShellExecute = false });
                 }
                 else
                 {
