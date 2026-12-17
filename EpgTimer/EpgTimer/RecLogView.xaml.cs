@@ -281,7 +281,7 @@ namespace EpgTimer
             RecLogItem recLogItem1 = listView_RecLog.SelectedItem as RecLogItem;
             if (recLogItem1 != null)
             {
-                CommonManager.Instance.FilePlay(recLogItem1.recFilePath);
+                CommonManager.Instance.FilePlay(recLogItem1.recFilePath, 0);
             }
         }
 
@@ -1249,7 +1249,7 @@ namespace EpgTimer
 
         private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
         {
-            CommonManager.Instance.FilePlay(e.Uri.OriginalString);
+            CommonManager.Instance.FilePlay(e.Uri.OriginalString, 0);
         }
 
         private void checkBox_RecStatus_Click(object sender, RoutedEventArgs e)
