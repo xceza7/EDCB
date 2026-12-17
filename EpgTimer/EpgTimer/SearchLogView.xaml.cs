@@ -259,6 +259,7 @@ namespace EpgTimer
                 };
             }
             //
+            tabControl.Items.Refresh();
             if (selectedIndex0 < 0)
             {
                 selectedIndex0 = _tabItems.Count - 2;
