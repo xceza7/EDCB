@@ -26,41 +26,40 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 
 ## スマホから使う(外出先から)
 
-録画ログ・検索ログは、家の PC の SQL Server にあります。外出先から調べたいときは、**Claude Code の Remote Control** を使います。スマホの Claude アプリから、家の PC で動いている Claude Code に、頼めます。「検索ログ『○○』の録画済み判定を点検して」と、スマホで頼んでおくだけで、PC が調べます。
+外出先から調べたいときは、**Claude Code の Remote Control** を使います。スマホの Claude アプリから、家の PC で動いている Claude Code に頼めます。実際に動くのは PC の上で、スマホは会話の画面です。
 
-- **実際に動くのは、PC の上です。** このプログラムも、SQL Server も、PC の上にあります。スマホは、会話の画面です。
-- **インターネットには、公開しません。** PC から外向きの HTTPS で通信するだけで、PC は、外からの接続を受けるポートを開きません(公式の説明)。EDCB や SQL Server を、外に公開する設定は、要りません。
-- **リモートの機能は、このプログラムにはありません。** 遠隔にするのは、Claude Code の Remote Control です。このプログラムの役目は、その Claude Code が、録画ログ・検索ログを、**読み取り専用で、安全に**読めるようにすることです。
+- PC から外向きの HTTPS で通信するだけで、外からの接続を受けるポートは開きません。EDCB や SQL Server を、インターネットに公開する必要はありません。
+- 遠隔にするのは Claude Code の Remote Control で、このプログラムではありません。このプログラムは、その Claude Code が、録画ログ・検索ログを、読み取り専用で読めるようにします。
 
 **手順**
 
-1. 下の「準備」を済ませます(PC で、Claude Code に登録する)。
-2. PC で、Claude Code を、Remote Control を有効にして起動します。`claude --remote-control` で起動するか、起動している Claude Code の中で、`/remote-control` を実行します。初回は、「Enable Remote Control」の確認が出ます。つながると、画面の下に `/rc` と出ます。もう一度 `/remote-control` を実行すると、セッションの URL と QR コードが見られます。
-3. スマホの Claude アプリの「Code」タブを開きます。「**最近のセッション**」に、PC のセッションが出ます。名前は、`PC名-英単語-英単語`(例: `mypc-xxxx-xxxx`)で、その下の行に、フォルダ名とブランチ名(例: `EDCB · master`)が出ます。それをタップします。下の「新規セッション」や、通常のチャットは、使いません。
-
-   iPhone のアプリで確かめたところ、右端の印は ○ だけで、コンピューターのアイコンや、緑の点は、出ませんでした(公式の説明とは、表示が違います)。○ の意味は、確かめていません。「デバイス」の欄は、`/remote-control` で有効にした場合は、空のまま(「デバイスを追加」だけ)でした。PC のセッションを見つけやすくするには、`/remote-control EDCB` のように、名前を付けます。
+1. 下の「準備」を済ませます。
+2. PC で、Claude Code の会話の中で、`/remote-control` を実行します(`claude --remote-control` で起動してもかまいません)。
+3. スマホの Claude アプリの「Code」タブを開き、「**最近のセッション**」から、PC のセッションをタップします。名前は `PC名-英単語-英単語` で、その下の行に、フォルダ名とブランチ名(例: `EDCB · master`)が出ます。「デバイス」の欄、「新規セッション」、通常のチャットは、使いません。
 4. 「検索ログの一覧を見せて」のように頼みます。
 
 **条件・注意**
 
-- PC を、起動したままにして、`claude` を、動かし続けます。閉じると、つながらなくなります。PC のスリープやネットワークの切断からは、復帰すれば、自動でつなぎ直します。
-- Claude の有料プランで、ログインします。API キーでは、使えません。条件は変わることがあるので、公式の説明で確かめてください(<https://code.claude.com/docs/en/remote-control>)。
-- 「準備」の登録は、**Remote Control を起動するフォルダ**で使えるようにします(下の「準備」の手順2の注意)。
-- スマホから、ツールの実行の許可を求められたときの操作は、この README では、確かめていません。許可の確認を省くなら、`permissions.allow` に `mcp__edcb-log` を加えておきます(ツールは全て読み取り専用です)。
-- Claude Desktop アプリでも、Code タブの会話で `/remote-control` を実行すると、有効にできると、公式に説明されています。ただし、この README では、確かめていません。使うときは、次の点に注意してください。
-  - Code タブでは、作業フォルダ(公式の説明では「プロジェクトフォルダ」。Claude が作業するフォルダ。Claude Code で、`claude` を起動したフォルダにあたります)を選びます。新規セッションの画面で、入力欄の下の、1つ目のメニューです。まだ選んでいないときは、「ゼロから開始」と表示された画面を確認しましたが、そのメニューかどうかは、確かめていません。2つ目の「ローカル」は、そのままにします(「クラウド」を選ぶと、PC の外で動きます)。`edcb-log` は、登録したフォルダだけで読み込まれます(`claude mcp add` の既定の登録。公式の説明)。作業フォルダには、`claude mcp add` を実行したフォルダを選びます。どのフォルダでも使うなら、`--scope user` で登録し直します。ただし、Code タブが、この登録を読むかどうかは、公式の説明に書かれていません。
-  - 環境変数 `ANTHROPIC_API_KEY` が、Windows のユーザー環境変数にあると、Desktop アプリが、それを引き継ぐ可能性があります(公式の説明には、書かれていません)。その場合は、API キー認証になり、Remote Control は使えません。ターミナルのように、一時的に外すことはできないので、環境変数を外してから、Desktop アプリを起動し直す必要があります。
-- iPhone の Claude アプリで、`/remote-control` で有効にした PC のセッションを選び、検索ログの一覧を取得できることは、確かめました。それ以外のツールや、Android、ブラウザ(claude.ai/code)からは、確かめていません。
+- PC を起動したままにして、`claude` を動かし続けます。閉じると、つながらなくなります。
+- Claude の有料プランで、claude.ai にログインします。API キーでは、使えません(<https://code.claude.com/docs/en/remote-control>)。
+- `edcb-log` は、登録したフォルダでだけ使えます。Remote Control は、登録したフォルダで起動します(「準備」の手順2)。
+- ツールは全て読み取り専用です。実行の確認を出さないようにするには、`permissions.allow` に `mcp__edcb-log` を加えます。
+
+**Claude Desktop の「Code」タブで使う場合**
+
+- Claude Code の登録を、そのまま使えます。新規セッションで、プロジェクトフォルダに、登録したフォルダを選びます。環境は「ローカル」のままにします(「クラウド」は、PC の外で動くため、使えません)。
+- 新規セッションでは、**先に何か1回会話してから**(「こんにちは」など)、`/remote-control` を実行します。先に実行すると、5分以上たっても、始まりません。
+- 環境変数 `ANTHROPIC_API_KEY` が、Windows のユーザー環境変数にあっても、使えます。
 
 ## 準備(最初の1回)
 
 **必要なもの**
 
-- .NET の SDK(ビルドに使う。10 以降。`dotnet --list-sdks` で確かめる)と、.NET 10 のランタイム(動かすのに使う。`dotnet --list-runtimes` に `Microsoft.NETCore.App 10.` が出ること)。SDK 10 には、ランタイム 10 が含まれます。SDK 11 など、より新しい SDK だけを入れている場合は、ランタイム 10 を、別に入れます
+- .NET の SDK(ビルド用。10 以降)と、.NET 10 のランタイム(実行用)。`dotnet --list-sdks` と `dotnet --list-runtimes` で確かめます。SDK 10 には、ランタイム 10 が含まれます。10 より新しい SDK だけの場合は、ランタイム 10 を別に入れます。
 - EpgTimer の「録画ログ」を有効にした SQL Server(EpgTimer の「録画ログ」タブで、「DB接続テスト」が成功する状態)
-- Claude Code、または Claude Desktop(どちらか一方で足ります)
+- Claude Code、または Claude Desktop
 
-この準備は、自分で行うほか、Claude Code に頼むこともできます(下の「Claude Code に頼む場合」)。
+この準備は、Claude Code に頼むこともできます(下の「Claude Code に頼む場合」)。
 
 **手順**
 
@@ -73,45 +72,21 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 
    できあがるのは、`Tools\EdcbLogMcp\bin\Release\net10.0\EdcbLogMcp.dll` です。
 
-2. **使うアプリに登録します。** どちらか一方の方法で、登録します。どちらも、次の2つのパスを、自分の環境に合わせて書きます。
-
-   - `EpgTimer.exe.xml` は、**EpgTimer.exe と同じフォルダ**にあるファイルです。EpgTimer の「録画ログ」タブの設定(SQLServer のコンピュータ名・インスタンス名)が、保存されています。MCP サーバーは、これを読んで、EpgTimer と同じ SQL Server につなぎます。
-   - `EdcbLogMcp.dll` は、手順1でできたファイルです。
-
-   **Claude Code の場合**: コマンドを1つ、実行します。
+2. **Claude Code に登録します。** 次の2つのパスを、自分の環境に合わせて書き、コマンドを実行します。
 
    ```
    claude mcp add edcb-log -e EDCB_EPGTIMER_XML=C:\...\EpgTimer.exe.xml -- dotnet C:\...\EdcbLogMcp.dll
    ```
 
-   注意: `claude mcp add` は、既定では、**コマンドを実行したフォルダだけ**に登録します。別のフォルダで起動した Claude Code や、Remote Control では、見えません。どのフォルダでも使いたいときは、`add` の直後に `--scope user` を付けます(`claude mcp add --scope user edcb-log …`)。この場合は、あなたの Claude の設定に、全体で、登録されます。
+   - `EpgTimer.exe.xml` は、**EpgTimer.exe と同じフォルダ**にあるファイルです。EpgTimer の「録画ログ」タブの設定(SQLServer のコンピュータ名・インスタンス名)が、保存されています。MCP サーバーは、これを読んで、EpgTimer と同じ SQL Server につなぎます。
+   - `EdcbLogMcp.dll` は、手順1でできたファイルです。
+   - `claude mcp add` は、既定では、**実行したフォルダだけ**に登録します。別のフォルダで起動した Claude Code では、見えません。どのフォルダでも使うときは、`add` の直後に `--scope user` を付けます(`claude mcp add --scope user edcb-log …`)。この場合は、あなたの Claude の設定に、全体で、登録されます。
 
-   **Claude Desktop の場合**: 設定ファイルに書きます。
-
-   1. Claude Desktop の「Settings」(アプリのメニューから開く設定。アカウントの設定ではありません)の、「Developer」を開き、「Edit Config」を押します。設定ファイル `%APPDATA%\Claude\claude_desktop_config.json` が開きます(無ければ作られます)。Microsoft Store 版などでは、ファイルの場所が違うことがあります。「Edit Config」で開いたファイルを、使ってください。
-   2. 次のように書きます。すでに `mcpServers` があるときは、その中に、`"edcb-log": { … }` の部分だけを足します。
-
-      ```json
-      {
-        "mcpServers": {
-          "edcb-log": {
-            "command": "dotnet",
-            "args": ["C:\\...\\EdcbLogMcp.dll"],
-            "env": { "EDCB_EPGTIMER_XML": "C:\\...\\EpgTimer.exe.xml" }
-          }
-        }
-      }
-      ```
-
-      パスは、絶対パスで書きます。JSON では、`\` を `\\` と、2つ重ねます。
-   3. 保存して、Claude Desktop を、**完全に終了してから**、起動し直します(ウィンドウを閉じるだけでは、足りません)。
-
-3. **確かめます。** Claude Code は再起動、Claude Desktop は手順2で起動し直したうえで、「検索ログの一覧を見せて」と頼みます。一覧が出れば、成功です。Claude Desktop では、ツールを使う前に、許可を求められます。
+3. **確かめます。** Claude Code を再起動して、「検索ログの一覧を見せて」と頼みます。一覧が出れば、成功です。
 
 **ヒント**
 
 - EpgTimer を動かしている PC で、Claude Code や Claude Desktop も動かすのが、一番簡単です。
-- ツールは全て読み取り専用です。Claude Code で、毎回の確認を省くなら、設定の `permissions.allow` に `mcp__edcb-log` を加えます。
 - 接続は、Windows 認証です。EpgTimer と同じ Windows アカウントで、動かしてください。
 
 ## Claude Code に頼む場合
@@ -124,13 +99,12 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 - ビルドしてください。
 - EpgTimer.exe.xml は C:\...\EpgTimer.exe.xml にあります。
 - Claude Code に登録してください。実行する前に、コマンドを見せて、私の許可を得てください。
-- (Claude Desktop にも登録する場合)claude_desktop_config.json は、今の内容を残して、edcb-log だけを足してください。書き換える前に、バックアップを取ってください。
 - 終わったら、私が確かめる手順を教えてください。
 ```
 
 次のことは、**人間が行います**。
 
-- Claude Code、Claude Desktop の再起動(アプリは、自分自身を再起動できません。登録した直後の会話では、まだ使えないことがあります)
+- Claude Code の再起動(アプリは、自分自身を再起動できません)
 - EpgTimer の「録画ログ」を有効にして、「DB接続テスト」を成功させること
 - .NET の SDK・ランタイムのインストール(管理者の許可が要る場合があります)
 
@@ -146,16 +120,15 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 | 表示・症状 | 原因と対処 |
 |---|---|
-| 「接続先が未設定です」 | 登録の `EDCB_EPGTIMER_XML` が、抜けている。Claude Code は、登録し直す(`claude mcp remove edcb-log` のあと、もう一度 `claude mcp add`)。Claude Desktop は、設定ファイルの `env` を確かめる |
+| 「接続先が未設定です」 | 登録の `EDCB_EPGTIMER_XML` が、抜けている。`claude mcp remove edcb-log` のあと、もう一度 `claude mcp add` を実行する |
 | 「EpgTimer.exe.xml を読めませんでした」 | パスが違う。EpgTimer.exe と同じフォルダのファイルを、指定し直す |
 | 「SQL Server への接続を確立しているときに…エラー」 | SQL Server に届いていない。EpgTimer の「録画ログ」タブで、「DB接続テスト」が成功するか、確かめる。成功するのに失敗するなら、EpgTimer と同じ Windows アカウントで、動かしているか確かめる |
 | 検索ログの一覧が空 | EpgTimer の「検索ログ」に、検索ログが、まだ無い |
 | 録画ログが空、または古い | EpgTimer の「録画ログ」(「録画・検索ログを有効にする」)が、有効か確かめる。録画ログの更新は、ネットワークモードではない EpgTimer だけが行う |
-| ツールが、Claude Code に出てこない | Claude Code を再起動する。`claude mcp list` で、`edcb-log` が登録されているか確かめる |
-| ツールが、Claude Desktop に出てこない | Claude Desktop を、完全に終了してから、起動し直す。設定ファイルの JSON の書き間違い(`\` を `\\` にしていない、`,` の過不足)、パスが相対パスになっていないか、確かめる。`dotnet` が見つからないときは、`"command"` を `"C:\\Program Files\\dotnet\\dotnet.exe"` のように、フルパスにする |
-| スマホの会話が、PC ではなく、別の環境(`/home/user` などの Linux のパス、Google Drive や Gmail の検索)で答える | スマホの通常の会話(チャット)に頼んでいる。PC の Claude Code には、つながっていない(「クラウドセッション」と答えることもある)。Claude アプリの「Code」タブを開き、「最近のセッション」から、PC のセッション(名前は `PC名-英単語-英単語`、下の行に、フォルダ名とブランチ名)を選んだ会話で頼む |
-| スマホの「Code」タブの「最近のセッション」に、PC のセッションが出ない | PC で、Remote Control が有効になっていない(`claude --remote-control` で起動する、または、起動中に `/remote-control` を実行する)。または、**API キーでログインしている**(`/remote-control` で「Remote Control requires claude.ai subscription auth.」と出る)。`claude auth status` で `authMethod` が `api_key` なら、Remote Control は使えない。環境変数 `ANTHROPIC_API_KEY` があると、claude.ai のログインより優先される。そのターミナルだけ、環境変数を外して(PowerShell: `Remove-Item Env:ANTHROPIC_API_KEY`)、`claude` を起動する。claude.ai のログインが残っていれば、そのまま使える(`claude auth status` で `authMethod` が `claude.ai` になる)。残っていなければ、`/login` でログインする |
-| 原因が分からない(Claude Desktop) | ログを見る。Claude Desktop の「Help」→「Troubleshooting」→「Show Logs」で開く。`mcp.log`(接続の記録)と、`mcp-server-edcb-log.log`(このプログラムの、標準エラー出力)がある。場所は、通常は `%APPDATA%\Claude\logs` だが、Microsoft Store 版では、違うことがある |
+| ツールが、Claude Code に出てこない | Claude Code を再起動する。`claude mcp list` で、`edcb-log` が登録されているか確かめる。登録は、実行したフォルダだけに効く |
+| スマホの会話が、PC ではなく、別の環境(`/home/user` などの Linux のパス、Google Drive や Gmail の検索)で答える | スマホの通常のチャットか、クラウドのセッションに頼んでいる。「Code」タブの「最近のセッション」から、PC のセッションを選ぶ |
+| 「最近のセッション」に、PC のセッションが出ない | PC で、`/remote-control` を実行していない。または、API キーでログインしている(`/remote-control` で「Remote Control requires claude.ai subscription auth.」と出る。`claude auth status` の `authMethod` が `api_key`)。そのターミナルだけ、環境変数 `ANTHROPIC_API_KEY` を外して(PowerShell: `Remove-Item Env:ANTHROPIC_API_KEY`)、`claude` を起動し直す。claude.ai のログインが残っていなければ、`/login` でログインする |
+| Claude Desktop の Code タブで、`/remote-control` を実行しても、始まらない | 先に、何か1回、会話してから、実行する |
 
 `EpgTimer.exe.xml` を、MCP サーバーから読めない場合(別の PC にある場合など)だけ、環境変数 `EDCB_SQL_DATASOURCE` で、接続先を直接指定できます(詳細は、下の「接続先の決まり方」)。
 
@@ -167,9 +140,7 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 ## 構成
 
-stdio で動く、ローカル専用の MCP サーバーです(標準入出力で JSON-RPC。待ち受けるポートは無し。ログは標準エラー。警告以上だけ)。stdio のローカル MCP サーバーに対応するクライアントなら、使える(Claude Code、Claude Desktop など)。
-
-確認したこと: MCP のプロトコル(initialize、tools/list、tools/call)を、標準入出力で直接実行(実際の録画ログに対して)。Claude Desktop の起動方法(設定ファイルの `command` `args` `env` を読んで、シェルを通さずに起動し、作業フォルダに依存しない)の再現。iPhone の Claude アプリから、Remote Control(PC の Claude Code で `/remote-control` を実行して有効にしたセッション)に接続し、検索ログの一覧を取得できることを確認した。**Claude Desktop の実機での確認は、していない。**
+stdio で動く、ローカル専用の MCP サーバーです(標準入出力で JSON-RPC。待ち受けるポートは無し。ログは標準エラー。警告以上だけ)。stdio のローカル MCP サーバーに対応するクライアントなら、使えます。
 
 ネットワークで待ち受ける機能(HTTP、OAuth など)は、持たない。EDCB 側の TCP 接続(CtrlCmd)には認証が無く、公開すると、誰でも操作できてしまうため、公開用の作りは、意図して、作らない。スマホなどの遠隔からの利用は、Claude Code の Remote Control に任せる(PC から外向きの HTTPS だけ)。
 
