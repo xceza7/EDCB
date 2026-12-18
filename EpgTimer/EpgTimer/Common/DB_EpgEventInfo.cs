@@ -511,7 +511,9 @@ namespace EpgTimer.Common
                     ids2del1.Add(id1);
                 }
             }
-            return base.delete_(ids0, cmd0);
+            // 他のテーブルから参照されているものは削除しない
+            // (同じ番組を指す別の録画ログ・検索結果の行が、番組情報を失うのを防ぐ)
+            return base.delete_(ids2del1, cmd0);
         }
 
         #region - Property -
