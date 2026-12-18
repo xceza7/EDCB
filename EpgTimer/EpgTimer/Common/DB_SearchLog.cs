@@ -112,6 +112,16 @@ namespace EpgTimer.Common
                             if (item1.confirmed) { continue; }
                             if (item1.recodeStatus != RecLogItem.RecodeStatuses.NONE) { continue; }
                             //
+                            // 番組名のあとに【見出し】があるタイトルは、見出しが回ごとに違う。録画ログのSQL検索は
+                            // 【…】を取り除いて番組名だけで探すので、過去の別の回を「録画済み」と誤判定してしまう。
+                            // 見出しまで照合するTitleMatcherだけで判定する
+                            if (item1.tvProgramTitle != null && 0 <= item1.tvProgramTitle.IndexOf('【')
+                                && TitleMatcher.Parse(item1.tvProgramTitle).HasHeadline)
+                            {
+                                notFoundItems1.Add(item1);
+                                continue;
+                            }
+                            //
                             string tvProgramTitle1 = RecLogWindow.trimKeyword(item1.tvProgramTitle);
                             // 検索語が1つも残らない場合はSQLで検索しない。
                             // 検索すると条件なしになり、録画ログ全体の最新1件を「録画済み」と誤判定してしまう。

@@ -22,6 +22,8 @@ namespace EpgTimer.Common
         public int? Part;
         /// <summary>シリーズ名に、空白で区切られた単独の「選」が書かれていた（Seriesからは除いてある）</summary>
         public bool HasDecoration;
+        /// <summary>番組名のあとに書かれた、その回の見出し「【…】」があった（Subtitleに含めてある）</summary>
+        public bool HasHeadline;
         /// <summary>副題（Seriesと同じ正規化）。無ければ空文字</summary>
         public string Subtitle = string.Empty;
         /// <summary>シリーズ名と副題をつなげたもの。区切りが無く副題がシリーズ名に続けて書かれた場合の照合に使う</summary>
@@ -56,6 +58,16 @@ namespace EpgTimer.Common
         static readonly Regex rgxEnclosedMark = new Regex("\uD83C[\uDE00-\uDEFF]", RegexOptions.Compiled);
         // [新] [再] 【字】 など、放送の付加情報を表す括弧書き（NFKC正規化後の形）
         static readonly Regex rgxMarkerBracket = new Regex(@"\[[^\]]*\]|【[^】]*】", RegexOptions.Compiled);
+        // 【…】。4文字以上のものは、付加情報ではなく、その回の見出し（「番組名【今週のテーマ】」）のことが多い
+        static readonly Regex rgxBracketText = new Regex(@"【([^】]*)】", RegexOptions.Compiled);
+        // 4文字以上でも、見出しではない定型の表示（NFKC正規化後の形）。
+        // 年齢制限（PG12・R-15）、一挙放送、枠の名前（○○劇場・○○傑作選）、原作の表示（○○原作）。
+        // 回ごとに変わらず、別の番組にも付くので、回の区別には使えない
+        static readonly Regex rgxNotHeadline = new Regex(
+            @"^(?:PG-?[0-9]+|R-?[0-9]+\+?|一挙放送|.{1,16}(?:劇場|傑作選|原作)(?:・再)?)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        // 見出しとみなす【…】の中身の最小の長さ（[新]【字】【新番組】などの付加情報を見出しにしない）
+        const int MinHeadlineLength = 4;
         // (新) (再) など、1語だけの付加情報。(3)のような数字は話数なので除かない
         static readonly Regex rgxMarkerParen = new Regex(@"\((?:新|終|再|字|デ|解|二|多|初|生|無|手|双|映|吹)\)", RegexOptions.Compiled);
 
@@ -127,6 +139,19 @@ namespace EpgTimer.Common
                 // 前編・後編の語は、タイトルから消さない。消すと副題が短くなりすぎて、
                 // 別の回の副題に含まれてしまう（「題名 前編」が「題名 ○○」と一致する）
             }
+
+            // 番組名のあとの、4文字以上の【見出し】は副題として残す（付加情報として消すと、番組名だけが残り、
+            // 過去の別の回と同じ番組とみなされてしまう）。「▽」で始まる副題の形にそろえる。
+            // 番組名より前の【…】（「【ドラマ特別企画】番組名」）と、定型の表示は、これまでどおり付加情報として除く
+            string beforeHeadline1 = s1;
+            s1 = rgxBracketText.Replace(s1, m1 =>
+            {
+                string text1 = m1.Groups[1].Value.Trim();
+                if (compact(text1).Length < MinHeadlineLength || rgxNotHeadline.IsMatch(text1)) { return m1.Value; }
+                if (compact(rgxMarkerBracket.Replace(beforeHeadline1.Substring(0, m1.Index), " ")).Length == 0) { return m1.Value; }
+                key1.HasHeadline = true;
+                return "▽" + text1;
+            });
 
             s1 = rgxMarkerBracket.Replace(s1, " ");
             s1 = rgxMarkerParen.Replace(s1, " ");
