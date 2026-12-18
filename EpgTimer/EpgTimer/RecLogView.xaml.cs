@@ -179,11 +179,35 @@ namespace EpgTimer
             //
             // 起動時に、録画ログの予約の記録を、予約一覧と照合する。
             // 予約情報の更新通知は、アプリを閉じている間の予約の変更では来ないので、その取りこぼしを直す。
-            // 照合には、予約情報とEPGデータが読み込まれている必要がある(読み込まれていなければ、次の更新通知で照合される)。
-            if (CommonManager.Instance.DB.IsReserveInfoLoaded && CommonManager.Instance.DB.IsEpgLoaded)
+            _isStartupSyncPending = true;
+            trySyncAtStartup();
+        }
+
+        /// <summary>起動時の照合が、まだ行われていないか</summary>
+        bool _isStartupSyncPending = false;
+
+        /// <summary>
+        /// 起動時の照合を、条件が揃っていれば1回だけ行う。
+        /// 照合には、予約情報とEPGデータが読み込まれている必要がある。
+        /// 起動の時点でEPGが読み込まれていないことがあるので、揃っていなければ、EPGの更新の後にもう一度試す。
+        /// </summary>
+        void trySyncAtStartup()
+        {
+            if (!_isStartupSyncPending) { return; }
+            if (!Settings.Instance.RecLog_SearchLog_IsEnabled || CommonManager.Instance.NWMode == true)
             {
-                update(UpdateNotifyItem.ReserveInfo);
+                _isStartupSyncPending = false;   // 録画ログが無効、またはNWモード(録画ログの更新は行わない)
+                return;
             }
+            DBManager db1 = CommonManager.Instance.DB;
+            if (!db1.IsReserveInfoLoaded || !db1.IsEpgLoaded)
+            {
+                addDBLog("起動時の照合は待機中(予約情報:" + (db1.IsReserveInfoLoaded ? "読込済" : "未読込") + " EPG:" + (db1.IsEpgLoaded ? "読込済" : "未読込") + ")");
+                return;
+            }
+            _isStartupSyncPending = false;
+            addDBLog("起動時の照合を開始");
+            update(UpdateNotifyItem.ReserveInfo);
         }
 
         public void update(UpdateNotifyItem notifyItem0)
@@ -443,7 +467,11 @@ namespace EpgTimer
         {
             // 予約情報の読み込みに失敗していると、予約一覧が空になり、
             // 予約済みの記録が全て「予約が無くなった」として、削除・更新されてしまう
-            if (!CommonManager.Instance.DB.IsReserveInfoLoaded) { return; }
+            if (!CommonManager.Instance.DB.IsReserveInfoLoaded)
+            {
+                addDBLog("予約更新は中止(予約情報が読み込まれていません)");
+                return;
+            }
             //
             DateTime lastUpdate1 = DateTime.Now;
             //
@@ -803,6 +831,9 @@ namespace EpgTimer
                 addDBLog("放送中止予約削除: " + cancelledList1.Count);
                 MenuUtil.ReserveDelete(cancelledList1);
             }
+            //
+            // EPGが読み込まれたので、起動時の照合が待機中なら行う
+            Dispatcher.BeginInvoke(new Action(trySyncAtStartup));
         }
 
         /// <summary>
