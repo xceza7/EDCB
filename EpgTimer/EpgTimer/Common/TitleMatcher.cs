@@ -324,14 +324,96 @@ namespace EpgTimer.Common
             return 0 <= withoutDelimiter0.Full.IndexOf(withDelimiter0.Subtitle, series1.Length, StringComparison.Ordinal);
         }
 
+        // 副題の中の番号。数字の連なりと、「第一」のような漢数字
+        // （1950年代と1960年代、第一部と第二部のように、番号だけが違う別の回を見分ける）
+        static readonly Regex rgxSubtitleNumber = new Regex(@"[0-9]+|第[〇一二三四五六七八九十百]+", RegexOptions.Compiled);
+        // 番号だけの文字列（包含の余りが番号だけなら、別の回の番号）
+        static readonly Regex rgxSubtitleNumberOnly = new Regex(@"^(?:[0-9]+|第[〇一二三四五六七八九十百]+)$", RegexOptions.Compiled);
+        // 型番・英数字の名前（英字を含む英数字の連なり。「gt3」「gt3rs」「m5」「part1」「parti」など）。
+        // 英字を含む連なりは、この規則で比べる（part1とpart2、partiとpartiiも、ここで別の回になる）
+        static readonly Regex rgxSubtitleIdentifier = new Regex(@"[0-9a-z]*[a-z][0-9a-z]*", RegexOptions.Compiled);
+        // 包含の余りが、回の区別にならない語だけの場合（前編・後編・助詞・字幕・再）
+        static readonly Regex rgxNegligibleRest = new Regex(
+            @"^(?:前編|後編|前篇|後篇|前半|後半|字幕|字|再|の|を|が|は|に|と|で|も|や)+$", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 副題が同じ回のものか（Seriesと同じ正規化をした副題どうしを比べる）。
+        /// 次のどれかで同じとみなす。完全一致。片方がもう片方に含まれ、余りが前編・後編・助詞・字幕だけ。
+        /// 全体がほぼ同じ（助詞の有無など、数文字の違い）。
+        /// 型番（gt3とgt3rs）や番号（part1とpart2、1950年代と1960年代）が違うものは、別の回とする。
+        /// 「コーナー名」と「コーナー名 具体的な題」のように、片方に内容が足されただけのものも別の回とする
+        /// （過去の1件で、今後の全ての回が「録画済み」になってしまうため）。
+        /// </summary>
         static bool isSameSubtitle(string a0, string b0)
         {
             if (a0 == b0) { return true; }
+            // 型番や番号だけが違う別の回。全体が似ていても、包含していても別の回とする
+            if (!isSameSubtitleIdentifiers(a0, b0) || isDifferentSubtitleNumbers(a0, b0)) { return false; }
             string shorter1 = (a0.Length <= b0.Length) ? a0 : b0;
             string longer1 = (a0.Length <= b0.Length) ? b0 : a0;
             // 「〜前編」のように、片方が長いだけの場合
-            if (3 <= shorter1.Length && 0 <= longer1.IndexOf(shorter1, StringComparison.Ordinal)) { return true; }
+            int index1 = (3 <= shorter1.Length) ? longer1.IndexOf(shorter1, StringComparison.Ordinal) : -1;
+            if (0 <= index1)
+            {
+                string rest1 = longer1.Remove(index1, shorter1.Length);
+                if (rgxSubtitleNumberOnly.IsMatch(rest1)) { return false; }
+                if (rgxNegligibleRest.IsMatch(rest1)) { return true; }
+            }
             return 6 <= shorter1.Length && 0.85 <= diceCoefficient(a0, b0);
+        }
+
+        /// <summary>
+        /// 副題の中の型番（英字を含む英数字の連なり）が、順番も含めて同じか。どちらにも無ければ同じ
+        /// </summary>
+        static bool isSameSubtitleIdentifiers(string a0, string b0)
+        {
+            MatchCollection a1 = rgxSubtitleIdentifier.Matches(a0);
+            MatchCollection b1 = rgxSubtitleIdentifier.Matches(b0);
+            if (a1.Count != b1.Count) { return false; }
+            for (int i1 = 0; i1 < a1.Count; i1++)
+            {
+                if (a1[i1].Value != b1[i1].Value) { return false; }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 副題の中の番号が、両方にあって違うか。片方にしか番号が無ければ、判断しない
+        /// （「題名」と「題名 1」のように、番号が付いたり付かなかったりする書き方があるため）
+        /// </summary>
+        static bool isDifferentSubtitleNumbers(string a0, string b0)
+        {
+            List<string> a1 = subtitleNumbers(a0);
+            List<string> b1 = subtitleNumbers(b0);
+            if (a1.Count == 0 || b1.Count == 0) { return false; }
+            if (a1.Count != b1.Count) { return true; }
+            for (int i1 = 0; i1 < a1.Count; i1++)
+            {
+                if (a1[i1] != b1[i1]) { return true; }
+            }
+            return false;
+        }
+
+        static List<string> subtitleNumbers(string s0)
+        {
+            List<string> numbers1 = new List<string>();
+            foreach (Match m1 in rgxSubtitleNumber.Matches(s0))
+            {
+                string v1 = m1.Value;
+                if (v1[0] == '第')
+                {
+                    // 「第一」と「第1」を同じ番号として扱う
+                    int? n1 = parseNumber(v1.Substring(1));
+                    numbers1.Add(n1 == null ? v1 : n1.Value.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    // 桁数が多くても比べられるよう、数にはせず、先頭の0を除いた文字列で比べる
+                    string trimmed1 = v1.TrimStart('0');
+                    numbers1.Add(trimmed1.Length == 0 ? "0" : trimmed1);
+                }
+            }
+            return numbers1;
         }
 
         /// <summary>
