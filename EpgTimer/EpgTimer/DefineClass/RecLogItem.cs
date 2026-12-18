@@ -26,6 +26,13 @@ namespace EpgTimer.DefineClass
             ALL = 127
         };
 
+        /// <summary>
+        /// 検索ログの検索結果に「録画済み」などの状態として表示する、録画ログの状態。
+        /// 放送中止になった番組は録画されていないので、同じ番組名の別の放送が録画済みかどうかの根拠にしない
+        /// （検索結果の状態に、放送中止を表す表示は無い）
+        /// </summary>
+        public const RecodeStatuses SearchLogTargets = RecodeStatuses.ALL & ~RecodeStatuses.放送中止;
+
         #region - Constructor -
         #endregion
 

@@ -262,6 +262,8 @@ namespace EpgTimer.Common
             if (!query0.IsComparable) { return null; }
             foreach (TitleIndexEntry entry1 in index0)
             {
+                // 放送中止の記録は、録画済みの根拠にならない（検索結果に表示できる状態でもない）
+                if ((entry1.Status & RecLogItem.SearchLogTargets) == RecLogItem.RecodeStatuses.NONE) { continue; }
                 if (queryGenre0 != null && !DB_RecLog.isGenreMatch(queryGenre0, entry1.Genre)) { continue; }
                 if (IsSame(query0, entry1.Key)) { return entry1; }
             }

@@ -140,13 +140,13 @@ namespace EpgTimer.Common
                                 switch (Settings.Instance.RecLog_SearchMethod)
                                 {
                                     case RecLogView.searchMethods.LIKE:
-                                        recLogItems1 = _db_RecLog.search_Like(cmd1, tvProgramTitle1, RecLogItem.RecodeStatuses.ALL, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
+                                        recLogItems1 = _db_RecLog.search_Like(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
                                         break;
                                     case RecLogView.searchMethods.Contrains:
-                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.RecodeStatuses.ALL, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
+                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
                                         break;
                                     case RecLogView.searchMethods.Freetext:
-                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.RecodeStatuses.ALL, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo, true);
+                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo, true);
                                         break;
                                     default:
                                         throw new NotSupportedException();
@@ -282,7 +282,8 @@ namespace EpgTimer.Common
             {
                 RecLogItem.RecodeStatuses recodeStatus1 = RecLogItem.RecodeStatuses.NONE;
                 RecLogItem recLogItem1 = recLogItems1.Find(x => x.epgEventInfoR.Equals(item.epgEventInfoR));
-                if (recLogItem1 != null)
+                // 放送中止の記録は、検索結果に表示できる状態ではない。記録が無いのと同じに扱う
+                if (recLogItem1 != null && (recLogItem1.recodeStatus & RecLogItem.SearchLogTargets) != RecLogItem.RecodeStatuses.NONE)
                 {
                     recodeStatus1 = recLogItem1.recodeStatus;
                 }
