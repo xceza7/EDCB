@@ -176,6 +176,14 @@ namespace EpgTimer
         public void Init(MainWindow mainWindow0)
         {
             _mainWindow = mainWindow0;
+            //
+            // 起動時に、録画ログの予約の記録を、予約一覧と照合する。
+            // 予約情報の更新通知は、アプリを閉じている間の予約の変更では来ないので、その取りこぼしを直す。
+            // 照合には、予約情報とEPGデータが読み込まれている必要がある(読み込まれていなければ、次の更新通知で照合される)。
+            if (CommonManager.Instance.DB.IsReserveInfoLoaded && CommonManager.Instance.DB.IsEpgLoaded)
+            {
+                update(UpdateNotifyItem.ReserveInfo);
+            }
         }
 
         public void update(UpdateNotifyItem notifyItem0)
@@ -433,6 +441,10 @@ namespace EpgTimer
 
         void updateReserveInfo()
         {
+            // 予約情報の読み込みに失敗していると、予約一覧が空になり、
+            // 予約済みの記録が全て「予約が無くなった」として、削除・更新されてしまう
+            if (!CommonManager.Instance.DB.IsReserveInfoLoaded) { return; }
+            //
             DateTime lastUpdate1 = DateTime.Now;
             //
             int reservedCount_New1 = 0;
@@ -459,7 +471,7 @@ namespace EpgTimer
                             lastUpdate = lastUpdate1,
                             epgEventInfoR = new EpgEventInfoR(epgEventInfo1, lastUpdate1)
                         };
-                        if (rd1.RecSetting.RecMode == 0x05)   // 録画モード：無効
+                        if (!rd1.IsEnabled)   // 無効の予約
                         {
                             recLogItem2.recodeStatus = RecLogItem.RecodeStatuses.無効登録;
                         }
@@ -479,7 +491,7 @@ namespace EpgTimer
                     {
                         System.Diagnostics.Trace.WriteLine("RecLogView.updateReserveInfo(): 更新: epgEventInfo1 == null" + ": " + rd1.Title + " - " + rd1.StartTime);
                     }
-                    else if (rd1.RecSetting.RecMode == 0x05)   // 録画モード：無効
+                    else if (!rd1.IsEnabled)   // 無効の予約
                     {
                         if (recLogItem1.recodeStatus != RecLogItem.RecodeStatuses.無効登録)
                         {

@@ -51,6 +51,8 @@ namespace EpgTimer.UserCtrlView
         BackgroundWorker _bgw_UpdateResultDB = new BackgroundWorker();
         bool _isEpgUpdated = true;
         int _counter_ReserveInfoUpdated = 0;
+        /// <summary>検索結果の状態を、予約の状態に合わせ済みか</summary>
+        bool _isReserveInfoReflected = false;
         SearchLogItem _logItem_Drag = null;
         MenuItem _menuItem_Move2Tab = new MenuItem() { Header = "タブ間移動" };
         MenuItem _menuItem_Move2Tab_None = new MenuItem() { Header = "(なし)" };
@@ -163,6 +165,16 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
+        /// <summary>
+        /// 検索結果の状態を、現在の予約に合わせる(メモリ上のみ。DBへの保存は、updateResultDB()で行う)。
+        /// 予約一覧の読み込みに失敗している間は、何もしない(一覧が空なので、保存済みの「予約済み」が消えてしまう)。
+        /// </summary>
+        void reflectReserveStatusNow()
+        {
+            if (!CommonManager.Instance.DB.IsReserveInfoLoaded) { return; }
+            SearchLogResultItem.reflectReserveStatus(_searchLogItems.ToList(), CommonManager.Instance.DB.ReserveList.Values);
+        }
+
         void updateResultDB()
         {
             if (_bgw_UpdateResultDB.IsBusy)
@@ -190,6 +202,7 @@ namespace EpgTimer.UserCtrlView
             {
                 _isEpgUpdated = false;
                 listView_SearchLog.SelectedItems.Clear();
+                reflectReserveStatusNow();  // 状態は録画ログから作り直されるので、現在の予約を優先させる
                 updateResultDB();
             };
         }
@@ -233,38 +246,10 @@ namespace EpgTimer.UserCtrlView
                     {
                         searchLogItems1 = _searchLogItems.ToList();
                     }
-                    var reserveDict1 = new Dictionary<UInt64, ReserveData>();
-                    foreach (ReserveData reserveData1 in CommonManager.Instance.DB.ReserveList.Values)
+                    if (CommonManager.Instance.DB.IsReserveInfoLoaded)
                     {
-                        reserveDict1[reserveData1.Create64PgKey()] = reserveData1;
-                    }
-                    for (int i = 0; i < searchLogItems1.Count; i++)
-                    {
-                        foreach (SearchLogResultItem resultItem1 in searchLogItems1[i].resultItems)
-                        {
-                            ReserveData reserveData1;
-                            if (reserveDict1.TryGetValue(resultItem1.epgEventInfoR.Create64PgKey(), out reserveData1))
-                            {
-                                if (reserveData1.RecSetting.IsEnable)
-                                {
-                                    resultItem1.recodeStatus = RecLogItem.RecodeStatuses.予約済み;
-                                }
-                                else
-                                {
-                                    resultItem1.recodeStatus = RecLogItem.RecodeStatuses.無効登録;
-                                }
-                            }
-                            else
-                            {
-                                switch (resultItem1.recodeStatus)
-                                {
-                                    case RecLogItem.RecodeStatuses.予約済み:
-                                    case RecLogItem.RecodeStatuses.無効登録:
-                                        resultItem1.recodeStatus = RecLogItem.RecodeStatuses.NONE;  // 予約が削除された
-                                        break;
-                                }
-                            }
-                        }
+                        SearchLogResultItem.reflectReserveStatus(searchLogItems1, CommonManager.Instance.DB.ReserveList.Values);
+                        _isReserveInfoReflected = true;
                     }
                 }
             };
@@ -1023,6 +1008,7 @@ namespace EpgTimer.UserCtrlView
             }
             else
             {
+                reflectReserveStatusNow();  // DBの読み直しを待たず、すぐに表示へ反映する
                 System.Threading.Tasks.Task.Factory.StartNew(() =>
                 {
                     if (isUpdateView_Doing) { return; }
@@ -1061,8 +1047,10 @@ namespace EpgTimer.UserCtrlView
                         {
                             searchAll();
                         }
-                        else if (0 < _counter_ReserveInfoUpdated)
+                        else if (0 < _counter_ReserveInfoUpdated
+                            || CommonManager.Instance.DB.IsReserveInfoLoaded && (isUpdated1 || !_isReserveInfoReflected))
                         {
+                            // 保存されている状態は、予約の変更を取りこぼしていることがあるので、表示するときに合わせ直す
                             update_ReserveInfo();
                         }
                         isUpdateView_Doing = false;

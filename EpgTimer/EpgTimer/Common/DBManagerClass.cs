@@ -71,6 +71,8 @@ namespace EpgTimer
         private DateTime EventTimeBaseArc; //現在読み込まれている過去番組期間の開始
         private DateTime EventTimeMinCurrent;
         public Dictionary<uint, ReserveData> ReserveList { get; private set; }
+        /// <summary>予約情報の読み込みに成功していて、ReserveListが有効か(読み込みに失敗するとReserveListは空のままになる)</summary>
+        public bool IsReserveInfoLoaded { get; private set; }
         public Dictionary<uint, TunerReserveInfo> TunerReserveList { get; private set; }
         //public RecSettingData DefaultRecSetting { get; private set; }
         public Dictionary<uint, RecFileInfo> RecFileInfo { get; private set; }
@@ -751,6 +753,7 @@ namespace EpgTimer
         {
             return ReloadWork(UpdateNotifyItem.ReserveInfo, immediately, noRaiseChanged, ret =>
             {
+                IsReserveInfoLoaded = false;
                 ReserveList = new Dictionary<uint, ReserveData>();
                 TunerReserveList = new Dictionary<uint, TunerReserveInfo>();
                 var list = new List<ReserveData>();
@@ -770,6 +773,7 @@ namespace EpgTimer
                 list2.ForEach(info => TunerReserveList[info.tunerID] = info);
                 //DefaultRecSetting = resinfo.RecSetting;
 
+                IsReserveInfoLoaded = true;
                 reserveAppendList = null;
                 reserveMultiList = null;
                 reserveEventList = null;

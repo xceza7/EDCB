@@ -50,13 +50,52 @@ namespace EpgTimer.DefineClass
             {
                 if (rd1.Create64PgKey() == this.epgEventInfoR.Create64PgKey())
                 {
-                    if (rd1.RecSetting.RecMode == 0x05)
+                    if (!rd1.IsEnabled)   // 無効の予約(録画モードは5にならず、IsEnableで持つ)
                     {
                         recodeStatus = RecLogItem.RecodeStatuses.無効登録;
                     }
                     else
                     {
                         recodeStatus = RecLogItem.RecodeStatuses.予約済み;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 検索結果の状態を、現在の予約に合わせる。
+        /// 予約があれば「予約済み」(無効の予約は「無効登録」)にし、予約が無くなっていれば「なし」に戻す。
+        /// 「録画完了」などの状態は、変えない。
+        /// </summary>
+        public static void reflectReserveStatus(IEnumerable<SearchLogItem> logItems0, IEnumerable<ReserveData> reserves0)
+        {
+            var reserveDict1 = new Dictionary<UInt64, ReserveData>();
+            foreach (ReserveData reserveData1 in reserves0)
+            {
+                reserveDict1[reserveData1.Create64PgKey()] = reserveData1;
+            }
+            foreach (SearchLogItem logItem1 in logItems0)
+            {
+                foreach (SearchLogResultItem resultItem1 in logItem1.resultItems)
+                {
+                    if (resultItem1.epgEventInfoR == null) { continue; }
+                    //
+                    ReserveData reserveData1;
+                    if (reserveDict1.TryGetValue(resultItem1.epgEventInfoR.Create64PgKey(), out reserveData1))
+                    {
+                        resultItem1.recodeStatus = reserveData1.IsEnabled
+                            ? RecLogItem.RecodeStatuses.予約済み
+                            : RecLogItem.RecodeStatuses.無効登録;
+                    }
+                    else
+                    {
+                        switch (resultItem1.recodeStatus)
+                        {
+                            case RecLogItem.RecodeStatuses.予約済み:
+                            case RecLogItem.RecodeStatuses.無効登録:
+                                resultItem1.recodeStatus = RecLogItem.RecodeStatuses.NONE;  // 予約が削除された
+                                break;
+                        }
                     }
                 }
             }
