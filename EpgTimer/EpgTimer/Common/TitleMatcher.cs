@@ -14,10 +14,14 @@ namespace EpgTimer.Common
     {
         /// <summary>シリーズ名（空白・記号を除き、大文字小文字とカナの違いをなくしたもの）</summary>
         public string Series = string.Empty;
-        /// <summary>シリーズ名を空白で区切った語（2文字以上のもの。Seriesと同じ正規化）</summary>
+        /// <summary>シリーズ名を空白で区切った語（1文字以上のもの。Seriesと同じ正規化）</summary>
         public List<string> SeriesTokens = new List<string>();
-        /// <summary>話数。タイトルに無ければnull</summary>
+        /// <summary>話数。「最終話」「最終回」はTitleMatcher.FinalEpisode。タイトルに無ければnull</summary>
         public int? Episode;
+        /// <summary>前編・後編などの区別（前・上=1、中=2、後・下=3）。タイトルに無ければnull</summary>
+        public int? Part;
+        /// <summary>シリーズ名に、空白で区切られた単独の「選」が書かれていた（Seriesからは除いてある）</summary>
+        public bool HasDecoration;
         /// <summary>副題（Seriesと同じ正規化）。無ければ空文字</summary>
         public string Subtitle = string.Empty;
         /// <summary>シリーズ名と副題をつなげたもの。区切りが無く副題がシリーズ名に続けて書かれた場合の照合に使う</summary>
@@ -55,10 +59,23 @@ namespace EpgTimer.Common
         // (新) (再) など、1語だけの付加情報。(3)のような数字は話数なので除かない
         static readonly Regex rgxMarkerParen = new Regex(@"\((?:新|終|再|字|デ|解|二|多|初|生|無|手|双|映|吹)\)", RegexOptions.Compiled);
 
+        /// <summary>
+        /// 「最終話」「最終回」の話数。何話目かは分からないが、「第N話」とは別の回、「最終」同士は同じ回として扱う
+        /// </summary>
+        public const int FinalEpisode = int.MaxValue;
+
+        // 前編・後編の書き方（NFKC正規化後の形）。
+        // 「前編」「後編」「上編」など、[前] [後] (上) (下)、「題名・上」のような末尾の「・上」。
+        // 「前後編」は2つに分かれていないので対象にしない。[前]などは付加情報として除かれる前に探す
+        static readonly Regex rgxPart = new Regex(
+            @"(?<![前中後上下])([前中後上下])\s*[編篇](?![集成])|[\[\(]\s*([前中後上下])\s*[\]\)]|・\s*([上中下])(?:\s|\[[^\]]*\]|【[^】]*】)*$",
+            RegexOptions.Compiled);
+
         // 話数の書き方。上から順に探して、最初に見つかったものを話数とする
         static readonly Regex[] rgxEpisodes = new Regex[]
         {
             new Regex(@"第\s*([0-9]+|[〇一二三四五六七八九十百]+)\s*[話回夜章幕節]", RegexOptions.Compiled),
+            new Regex(@"(最終)\s*[話回夜章幕節]", RegexOptions.Compiled),
             new Regex(@"[#♯]\s*([0-9]+)", RegexOptions.Compiled),
             new Regex(@"(?<![A-Za-z])(?:episode|ep)\.?\s*([0-9]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase),
             new Regex(@"その\s*([0-9]+)", RegexOptions.Compiled),
@@ -67,6 +84,9 @@ namespace EpgTimer.Common
 
         // 副題の前に置かれる区切り
         const string SubtitleDelimiters = "「『〜~▽▼◆◇";
+
+        // 番組名と空白で区切って付く飾りの語（「番組名 選 題名」の「選」）。作品名ではないので、シリーズ名に含めない
+        const string DecorationToken = "選";
 
         // 副題だけを根拠に同じ番組とみなす時の、副題の最小の長さ（短いとたまたま一致する）
         const int MinSubtitleLength = 4;
@@ -92,22 +112,37 @@ namespace EpgTimer.Common
                 // 不正なUnicodeの時は、そのまま続ける
             }
 
+            // 前編・後編。[前] [後] は次の行で付加情報として除かれてしまうので、先に探す
+            Match partMatch1 = rgxPart.Match(s1);
+            if (partMatch1.Success)
+            {
+                for (int g1 = 1; g1 < partMatch1.Groups.Count; g1++)
+                {
+                    if (partMatch1.Groups[g1].Success)
+                    {
+                        key1.Part = partNumber(partMatch1.Groups[g1].Value[0]);
+                        break;
+                    }
+                }
+                // 前編・後編の語は、タイトルから消さない。消すと副題が短くなりすぎて、
+                // 別の回の副題に含まれてしまう（「題名 前編」が「題名 ○○」と一致する）
+            }
+
             s1 = rgxMarkerBracket.Replace(s1, " ");
             s1 = rgxMarkerParen.Replace(s1, " ");
 
-            // 話数
+            // 話数。最初に見つかったものを話数とし、同じ話数を別の書き方でも書いている場合
+            // （「＃４ 「第四話」」など）は、どちらもシリーズ名に残さない
             foreach (Regex rgx1 in rgxEpisodes)
             {
                 Match m1 = rgx1.Match(s1);
-                if (m1.Success)
+                if (!m1.Success) { continue; }
+                int? episode1 = parseNumber(m1.Groups[1].Value);
+                if (episode1 == null) { continue; }
+                if (key1.Episode == null) { key1.Episode = episode1; }
+                if (key1.Episode == episode1)
                 {
-                    int? episode1 = parseNumber(m1.Groups[1].Value);
-                    if (episode1 != null)
-                    {
-                        key1.Episode = episode1;
-                        s1 = s1.Remove(m1.Index, m1.Length).Insert(m1.Index, " ");
-                        break;
-                    }
+                    s1 = s1.Remove(m1.Index, m1.Length).Insert(m1.Index, " ");
                 }
             }
 
@@ -129,17 +164,25 @@ namespace EpgTimer.Common
                 subtitle1 = s1.Substring(delimiterIndex1 + 1);
             }
 
-            key1.Series = compact(series1);
-            key1.Subtitle = compact(subtitle1);
-            key1.Full = key1.Series + key1.Subtitle;
+            // シリーズ名を空白で区切った語。単独の「選」（「番組名 選 題名」）は作品名ではなく飾りなので、
+            // 付いていない書き方と同じシリーズ名になるよう、除く
+            StringBuilder series2 = new StringBuilder();
             foreach (string token1 in rgxSpaces.Split(series1))
             {
                 string token2 = compact(token1);
-                if (2 <= token2.Length)
+                if (token2 == DecorationToken)
+                {
+                    key1.HasDecoration = true;
+                }
+                else if (1 <= token2.Length)
                 {
                     key1.SeriesTokens.Add(token2);
+                    series2.Append(token2);
                 }
             }
+            key1.Series = series2.ToString();
+            key1.Subtitle = compact(subtitle1);
+            key1.Full = key1.Series + key1.Subtitle;
             return key1;
         }
 
@@ -152,8 +195,11 @@ namespace EpgTimer.Common
         {
             if (!query0.IsComparable || !recorded0.IsComparable) { return false; }
 
+            // 前編と後編のように、どちらにも書かれていて違えば別の回（片方にしか無ければ判断しない）
+            if (query0.Part != null && recorded0.Part != null && query0.Part != recorded0.Part) { return false; }
+
             // 片方は副題が「」で囲まれ、もう片方は区切り無しで続けて書かれている場合
-            // （例: 「BS世界のドキュメンタリー「モダン・タイムス」」と「BS世界のドキュメンタリー選 モダン・タイムス」）
+            // （例: 「番組名「題名」」と「番組名選 題名」）
             if (isSubtitleWrittenWithoutDelimiter(query0, recorded0) || isSubtitleWrittenWithoutDelimiter(recorded0, query0))
             {
                 // 副題まで一致しているので、話数が両方にあって違う時だけ別の回とする
@@ -202,13 +248,21 @@ namespace EpgTimer.Common
         /// </summary>
         static bool isSeriesCompatible(TitleKey query0, TitleKey recorded0)
         {
-            // 検索側のシリーズ名の語が、全て録画済み側のシリーズ名に含まれている
-            if (0 < query0.SeriesTokens.Count)
+            // 検索側のシリーズ名の語が、全て録画済み側のシリーズ名に含まれている。
+            // 「ドラマ枠 甲」のように作品名が1文字の時も、その1文字を含めて確かめる
+            // （枠の名前の「ドラマ枠」だけで、別のドラマと一致させない）。
+            // 1文字の語しか無い時は、たまたま含まれることがあるので、この方法では判断しない
+            // 録画済み側が「番組名 選 題名」と、「選」を単独で書いている時は、飾りの「選」を無視して比べる
+            // （検索側の「番組名選 題名」と同じシリーズ名として扱う）
+            if (query0.SeriesTokens.Exists(x => 2 <= x.Length))
             {
+                string recordedSeries1 = recorded0.Series;
+                if (recorded0.HasDecoration) { recordedSeries1 = recordedSeries1.Replace(DecorationToken, string.Empty); }
                 bool isAllContained1 = true;
                 foreach (string token1 in query0.SeriesTokens)
                 {
-                    if (recorded0.Series.IndexOf(token1, StringComparison.Ordinal) < 0)
+                    string token2 = recorded0.HasDecoration ? token1.Replace(DecorationToken, string.Empty) : token1;
+                    if (recordedSeries1.IndexOf(token2, StringComparison.Ordinal) < 0)
                     {
                         isAllContained1 = false;
                         break;
@@ -218,7 +272,7 @@ namespace EpgTimer.Common
             }
 
             // 副題がはっきり一致していれば、シリーズ名の後ろに「選」などが付いただけの違いは許す
-            // （例: 「BS世界のドキュメンタリー」と「BS世界のドキュメンタリー選」）
+            // （例: 「番組名」と「番組名選」）
             if (MinSubtitleLength <= query0.Subtitle.Length && MinSubtitleLength <= recorded0.Subtitle.Length
                 && isSameSubtitle(query0.Subtitle, recorded0.Subtitle))
             {
@@ -238,8 +292,11 @@ namespace EpgTimer.Common
         {
             // 短い副題は、たまたま含まれることがあるので対象にしない
             if (withoutDelimiter0.Subtitle.Length != 0 || withDelimiter0.Subtitle.Length < MinSubtitleLength) { return false; }
-            if (!withoutDelimiter0.Full.StartsWith(withDelimiter0.Series, StringComparison.Ordinal)) { return false; }
-            return 0 <= withoutDelimiter0.Full.IndexOf(withDelimiter0.Subtitle, withDelimiter0.Series.Length, StringComparison.Ordinal);
+            // 区切り無しの側が「番組名 選 題名」と「選」を単独で書いている時は、その分を除いて比べる
+            string series1 = withDelimiter0.Series;
+            if (withoutDelimiter0.HasDecoration) { series1 = series1.Replace(DecorationToken, string.Empty); }
+            if (!withoutDelimiter0.Full.StartsWith(series1, StringComparison.Ordinal)) { return false; }
+            return 0 <= withoutDelimiter0.Full.IndexOf(withDelimiter0.Subtitle, series1.Length, StringComparison.Ordinal);
         }
 
         static bool isSameSubtitle(string a0, string b0)
@@ -296,10 +353,29 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
+        /// 前編・後編などの文字を、前・上=1、中=2、後・下=3にする
+        /// </summary>
+        static int partNumber(char c0)
+        {
+            switch (c0)
+            {
+                case '前':
+                case '上':
+                    return 1;
+                case '中':
+                    return 2;
+                default:
+                    return 3;
+            }
+        }
+
+        /// <summary>
         /// "12" や "三十五" を数値にする。数値にできなければnull
         /// </summary>
         static int? parseNumber(string s0)
         {
+            if (s0 == "最終") { return FinalEpisode; }
+
             int n1;
             if (int.TryParse(s0, NumberStyles.None, CultureInfo.InvariantCulture, out n1)) { return n1; }
 
