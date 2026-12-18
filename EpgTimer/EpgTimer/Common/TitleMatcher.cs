@@ -1,5 +1,4 @@
-﻿using EpgTimer.DefineClass;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -37,22 +36,10 @@ namespace EpgTimer.Common
     }
 
     /// <summary>
-    /// 録画ログの1件分の、タイトル比較用の情報
-    /// </summary>
-    public sealed class TitleIndexEntry
-    {
-        /// <summary>録画ログのID</summary>
-        public long ID;
-        public RecLogItem.RecodeStatuses Status;
-        public TitleKey Key;
-        public EpgContentInfo Genre;
-    }
-
-    /// <summary>
     /// 番組タイトルの表記ゆれを吸収して、同じ番組かどうかを判定する。
     /// AIを使わない決定的な処理で、同じ入力には必ず同じ結果を返す。
     /// </summary>
-    public static class TitleMatcher
+    public static partial class TitleMatcher
     {
         // 🈑 のような囲み文字(U+1F200〜1F2FF)。NFKCで「字」などの普通の文字に変わってしまうので、先に除く
         static readonly Regex rgxEnclosedMark = new Regex("\uD83C[\uDE00-\uDEFF]", RegexOptions.Compiled);
@@ -252,22 +239,6 @@ namespace EpgTimer.Common
                 return hasSubtitles1 && isSameSubtitle(query0.Subtitle, recorded0.Subtitle);
             }
             return true;
-        }
-
-        /// <summary>
-        /// 録画ログの一覧(新しい順)から、同じ番組のうち最も新しいものを探す。見つからなければnull
-        /// </summary>
-        public static TitleIndexEntry FindSame(TitleKey query0, EpgContentInfo queryGenre0, List<TitleIndexEntry> index0)
-        {
-            if (!query0.IsComparable) { return null; }
-            foreach (TitleIndexEntry entry1 in index0)
-            {
-                // 放送中止の記録は、録画済みの根拠にならない（検索結果に表示できる状態でもない）
-                if ((entry1.Status & RecLogItem.SearchLogTargets) == RecLogItem.RecodeStatuses.NONE) { continue; }
-                if (queryGenre0 != null && !DB_RecLog.isGenreMatch(queryGenre0, entry1.Genre)) { continue; }
-                if (IsSame(query0, entry1.Key)) { return entry1; }
-            }
-            return null;
         }
 
         /// <summary>

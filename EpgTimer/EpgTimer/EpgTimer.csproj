@@ -115,6 +115,7 @@
     <Compile Include="Common\DB_RecLog.cs" />
     <Compile Include="Common\DB_SearchLog.cs" />
     <Compile Include="Common\TitleMatcher.cs" />
+    <Compile Include="Common\TitleIndex.cs" />
     <Compile Include="Common\DB_SearchLogNotWord.cs" />
     <Compile Include="Common\DB_SearchLogResult.cs" />
     <Compile Include="Common\DB_SearchLogTab.cs" />
