@@ -557,6 +557,8 @@ namespace EpgTimer
             }
             //
             int reservedCount_Removed1 = db_RecLog.delete(list_Deleted1.ToArray());
+            // 番組情報が無くなって、どの予約か分からなくなった行も片付ける（上の処理では拾えない）
+            reservedCount_Removed1 += db_RecLog.deleteReservedWithoutEpg();
             //
             addDBLog("予約更新(+" + reservedCount_New1 + ",-" + reservedCount_Removed1 + ") " + lastUpdate1.ToString(_timestampFormat));
             //

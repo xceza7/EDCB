@@ -820,6 +820,39 @@ namespace EpgTimer.Common
             return recLogItemList1;
         }
 
+        /// <summary>
+        /// 番組情報(EpgEventInfo)が無くなった「予約済み」「無効登録」の行を削除する。
+        /// このような行は、どの番組の予約か分からず、予約リストとも照合できない
+        /// （照合は番組情報のキーで行う）ので、select_Reserved_NotUpdatedでも拾えず、残り続ける。
+        /// 「録画完了」などの、録画の記録は削除しない。
+        /// </summary>
+        /// <returns>削除した件数</returns>
+        public int deleteReservedWithoutEpg()
+        {
+            int res1 = 0;
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        cmd1.CommandText = "DELETE FROM " + TABLE_NAME +
+                            " WHERE " + getRecodeStatusQuery(RecLogItem.RecodeStatuses.予約済み | RecLogItem.RecodeStatuses.無効登録, null) +
+                            " AND NOT EXISTS (SELECT 1 FROM " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                            " WHERE " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + "=" + TABLE_NAME + "." + COLUMN_epgEventInfoID + ")";
+                        res1 = cmd1.ExecuteNonQuery();
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                System.Diagnostics.Trace.WriteLine(ex0);
+            }
+
+            return res1;
+        }
+
         public int insert(IEnumerable<RecFileInfo> recFileInfoes0, DateTime lastUpdate0)
         {
             int count1 = 0;
