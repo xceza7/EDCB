@@ -52,9 +52,9 @@
                                     </ListItem>
                                     <ListItem Margin="0,5,0,5">
                                         <Paragraph>
-                                            シリーズもののナンバリングタイトルについて、番組名だけを対象として例えば「相棒」という単語を登録した場合に「相棒17」は除外されません。
+                                            シリーズもののナンバリングタイトルについて、Notワード一覧の「T」列（番組名のみ検索対象とする）にチェックして、例えば「相棒」という単語を登録した場合に「相棒17」は除外されません。
                                             <LineBreak />
-                                            「正規表現モード」にチェックすると除外されるようになります。　　
+                                            同じ行の「R」列（正規表現モード）にチェックすると除外されるようになります。　　
                                         </Paragraph>
                                     </ListItem>
                                 </List>
@@ -68,6 +68,83 @@
                                 </Paragraph>
                             </ListItem>
                         </List>
+                    </ListItem>
+                    <ListItem>
+                        <Paragraph>
+                            検索結果の「状態」列と、録画済みの判定
+                        </Paragraph>
+                        <List MarkerStyle="LowerRoman">
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    「状態」列の表示：予＝予約済み、無＝無効登録、録＝録画完了、視＝視聴済み、異＝録画異常、?＝不明、放＝放送中（録画ログに記録が無く、今放送されている番組）。空欄は、録画ログに記録が無いことを表します。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    同じ放送が録画ログに記録されていれば、検索結果に自動的に表示されます。予約の有効・無効の変更も反映されます。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    「番組名を録画ログ検索」ボタンは、同じ番組名の別の放送（再放送など）が録画済みかどうかを調べて、状態列に表示します。表記ゆれを吸収して比べる決まった規則で判定します（AIや外部サービスは使いません）。
+                                    <LineBreak />
+                                    規則の詳細は、「録画ログ」タブ - 「設定」を開いた欄のHOWTOの「７．録画済みかどうかの判定」を参照してください。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    判定が違うときは、検索結果を右クリックして「録画ステータス変更」で手動で直せます。「（無し）」にすると、その番組の録画ログを削除します。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    検索結果の中クリック、または右クリックの「録画ログ検索」で、録画ログ・ウインドウが開き、同じ番組を検索できます。
+                                </Paragraph>
+                            </ListItem>
+                        </List>
+                    </ListItem>
+                    <ListItem>
+                        <Paragraph>
+                            チェック（確認済みの印）
+                        </Paragraph>
+                        <List MarkerStyle="LowerRoman">
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    Alt＋クリック、または右クリックの「チェック」で、検索結果にチェックを付け外しできます。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    チェックした番組は、通常は非表示になります。「チェック済みアイテムを表示」のチェックボックス、または右クリックの「チェック済みを表示・非表示」で、表示を切り替えます。右クリックの「全てチェック済み・解除」で、全ての番組のチェックを切り替えます。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    チェックした番組は、「番組名を録画ログ検索」の判定の対象になりません。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    検索ログ一覧の「New」列はチェックされていない結果の数、「Total」列は結果の総数です。
+                                </Paragraph>
+                            </ListItem>
+                        </List>
+                    </ListItem>
+                    <ListItem>
+                        <Paragraph>
+                            検索結果の右クリックメニュー
+                        </Paragraph>
+                        <Paragraph>
+                            簡易予約/有効←→無効（Ctrl+S）、予約削除（Ctrl+D）、自動予約登録、予約ダイアログ（ダブルクリック、Enter）、録画ログ検索（中クリック）、録画ステータス変更、チェック、NotWordに追加、Webで検索、番組表へジャンプ、ジャンル登録、Notジャンル登録
+                        </Paragraph>
+                    </ListItem>
+                    <ListItem>
+                        <Paragraph>
+                            検索ログの管理
+                        </Paragraph>
+                        <Paragraph>
+                            「新規追加」で検索ログを追加します。検索ログ一覧の右クリックから、変更（Enter）や削除（Delete）ができます。「全て検索」で、全ての検索ログを検索し直します。
+                        </Paragraph>
                     </ListItem>
                 </List>
             </FlowDocument>
