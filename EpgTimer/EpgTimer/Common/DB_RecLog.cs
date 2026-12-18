@@ -396,7 +396,9 @@ namespace EpgTimer.Common
             //
             StringBuilder query1 = new StringBuilder();
             query1.Append("SELECT");
-            if (0 < count0)
+            // ジャンルの絞り込みはSQLの後で行うため、絞り込みがある場合はTOPで先に件数を切らない。
+            // （先に切ると、最新の1件がジャンル違いの時に、ジャンルが一致する古い録画を見逃す）
+            if (0 < count0 && epgContentInfo0 == null)
             {
                 query1.Append(" TOP " + count0);
             }
@@ -425,36 +427,17 @@ namespace EpgTimer.Common
                     int i1 = 0;
                     RecLogItem recLogItem1 = getItem(reader1, ref i1);
                     recLogItem1.epgEventInfoR = db_EpgEventInfo.getItem(reader1, ref i1);
-                    if (epgContentInfo0 != null)
+                    if (epgContentInfo0 != null && !isGenreMatch(epgContentInfo0, recLogItem1.epgEventInfoR.ContentInfo))
                     {
-                        bool isMatch1 = false;
-                        foreach (EpgContentData ecd1 in epgContentInfo0.nibbleList)
-                        {
-                            if (recLogItem1.epgEventInfoR.ContentInfo.nibbleList.Count == 0)    // ジャンル情報が無い
-                            {
-                                isMatch1 = true;
-                            }
-                            else
-                            {
-                                isMatch1 = recLogItem1.epgEventInfoR.ContentInfo.nibbleList.Exists(
-                                   x1 =>
-                                   {
-                                       return (x1.content_nibble_level_1 == ecd1.content_nibble_level_1);
-                                   });
-                            }
-                            if (isMatch1)
-                            {
-                                break;
-                            }
-                        }
-                        if (!isMatch1)
-                        {
-                            recLogItem1 = null;
-                        }
+                        recLogItem1 = null;
                     }
                     if (recLogItem1 != null)
                     {
                         itemList1.Add(recLogItem1);
+                        if (0 < count0 && count0 <= itemList1.Count)
+                        {
+                            break;  // 指定件数に達したので、残りは読まない
+                        }
                     }
                 }
             }
@@ -463,6 +446,117 @@ namespace EpgTimer.Common
             //    Console.WriteLine(query1);
             //}
 
+            return itemList1;
+        }
+
+        /// <summary>
+        /// ジャンル(大分類)が1つでも一致するか。録画ログ側にジャンル情報が無い時は一致とみなす。
+        /// </summary>
+        /// <param name="query0">検索する番組のジャンル</param>
+        /// <param name="target0">録画ログ側のジャンル</param>
+        public static bool isGenreMatch(EpgContentInfo query0, EpgContentInfo target0)
+        {
+            foreach (EpgContentData ecd1 in query0.nibbleList)
+            {
+                if (target0.nibbleList.Count == 0)    // ジャンル情報が無い
+                {
+                    return true;
+                }
+                if (target0.nibbleList.Exists(x1 => x1.content_nibble_level_1 == ecd1.content_nibble_level_1))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 録画ログの全件を、タイトル比較用の情報にして新しい順に返す。
+        /// 番組情報の本文など大きい列は読まないので、件数が多くても速く、メモリも少なくて済む。
+        /// </summary>
+        public List<TitleIndexEntry> loadTitleIndex(SqlCommand cmd0)
+        {
+            List<TitleIndexEntry> index1 = new List<TitleIndexEntry>();
+            cmd0.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + ", " + TABLE_NAME_ABBR + "." + COLUMN_recodeStatus + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ShortInfo_event_name + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ContentInfo +
+                " FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
+                " ORDER BY " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + " DESC";
+            using (SqlDataReader reader1 = cmd0.ExecuteReader())
+            {
+                while (reader1.Read())
+                {
+                    int i1 = 0;
+                    TitleIndexEntry entry1 = new TitleIndexEntry();
+                    entry1.ID = (long)reader1[i1++];
+                    entry1.Status = (RecLogItem.RecodeStatuses)reader1[i1++];
+                    entry1.Key = TitleMatcher.Parse((string)reader1[i1++]);
+                    entry1.Genre = new EpgContentInfo() { nibbleList = DB_EpgEventInfo.getEpgContentData(reader1, ref i1) };
+                    index1.Add(entry1);
+                }
+            }
+            return index1;
+        }
+
+        /// <summary>
+        /// タイトルの表記ゆれを吸収して、同じ番組とみなせる録画ログを探す（新しい順）。
+        /// </summary>
+        /// <param name="title0">番組のタイトル（加工していないもの）</param>
+        /// <param name="epgContentInfo0">指定すると、ジャンルが一致するものに絞る</param>
+        /// <param name="count0">最大件数。0以下は無制限</param>
+        public List<RecLogItem> searchSimilarTitle(string title0, EpgContentInfo epgContentInfo0 = null, int count0 = 50)
+        {
+            try
+            {
+                TitleKey key1 = TitleMatcher.Parse(title0);
+                if (!key1.IsComparable) { return new List<RecLogItem>(); }
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        List<long> ids1 = new List<long>();
+                        foreach (TitleIndexEntry entry1 in loadTitleIndex(cmd1))
+                        {
+                            if (epgContentInfo0 != null && !isGenreMatch(epgContentInfo0, entry1.Genre)) { continue; }
+                            if (!TitleMatcher.IsSame(key1, entry1.Key)) { continue; }
+                            ids1.Add(entry1.ID);
+                            if (0 < count0 && count0 <= ids1.Count) { break; }
+                        }
+                        return getItemsByID(ids1, cmd1);
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                System.Diagnostics.Trace.WriteLine(ex0);
+            }
+
+            return new List<RecLogItem>();
+        }
+
+        /// <summary>
+        /// 録画ログのIDから、番組情報付きの録画ログを新しい順に取得する
+        /// </summary>
+        List<RecLogItem> getItemsByID(List<long> ids0, SqlCommand cmd0)
+        {
+            List<RecLogItem> itemList1 = new List<RecLogItem>();
+            if (ids0.Count == 0) { return itemList1; }
+            cmd0.CommandText = "SELECT * FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
+                " WHERE " + TABLE_NAME_ABBR + "." + COLUMN_ID + " IN (" + string.Join(",", ids0) + ")" +
+                " ORDER BY " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + " DESC";
+            using (SqlDataReader reader1 = cmd0.ExecuteReader())
+            {
+                while (reader1.Read())
+                {
+                    int i1 = 0;
+                    RecLogItem recLogItem1 = getItem(reader1, ref i1);
+                    recLogItem1.epgEventInfoR = db_EpgEventInfo.getItem(reader1, ref i1);
+                    itemList1.Add(recLogItem1);
+                }
+            }
             return itemList1;
         }
 

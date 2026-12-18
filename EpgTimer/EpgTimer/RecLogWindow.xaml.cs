@@ -100,7 +100,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(reserveData0.Title, _selectedRecLogItem);
+                search(reserveData0.Title, _selectedRecLogItem, includeSimilarTitles: true);
             }
             else
             {
@@ -131,7 +131,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(epgEventInfo0.ShortInfo.event_name, _selectedRecLogItem, epgEventInfo0.ContentInfo);
+                search(epgEventInfo0.ShortInfo.event_name, _selectedRecLogItem, epgEventInfo0.ContentInfo, true);
             }
             else
             {
@@ -161,7 +161,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(recFileInfo0.Title, _selectedRecLogItem);
+                search(recFileInfo0.Title, _selectedRecLogItem, includeSimilarTitles: true);
             }
             else
             {
@@ -170,11 +170,34 @@ namespace EpgTimer
             show();
         }
 
-        void search(string searchWord0, RecLogItem selectedRecLogItem = null, EpgContentInfo epgContentInfo0 = null)
+        /// <param name="includeSimilarTitles">
+        /// trueの時は、キーワード検索の結果に、タイトルの表記ゆれを吸収して同じ番組とみなせる録画ログを加える。
+        /// searchWord0が番組のタイトルそのものの時に指定する（利用者が入力したキーワードでは指定しない）。
+        /// </param>
+        void search(string searchWord0, RecLogItem selectedRecLogItem = null, EpgContentInfo epgContentInfo0 = null, bool includeSimilarTitles = false)
         {
             string selectedItem1 = null;
             string searchWord1 = trimKeyword(searchWord0);
-            _resultList = _mainWindow.recLogView.getRecLogList(searchWord1, Settings.Instance.RecLogWindow_SearchResultLimit, epgContentInfo0: epgContentInfo0);
+            int limit1 = Settings.Instance.RecLogWindow_SearchResultLimit;
+            _resultList = _mainWindow.recLogView.getRecLogList(searchWord1, limit1, epgContentInfo0: epgContentInfo0);
+            if (includeSimilarTitles)
+            {
+                // キーワード検索では、検索語がつながった形（「…ー選」など）だと、
+                // 「選」の有無や前後の空白が違うだけの同じ番組が見つからないため
+                List<RecLogItem> similarItems1 = _mainWindow.recLogView.db_RecLog.searchSimilarTitle(searchWord0, epgContentInfo0, limit1);
+                foreach (RecLogItem similarItem1 in similarItems1)
+                {
+                    if (!_resultList.Exists(x1 => x1.ID == similarItem1.ID))
+                    {
+                        _resultList.Add(similarItem1);
+                    }
+                }
+                _resultList = _resultList.OrderByDescending(x1 => x1.epgEventInfoR.start_time).ToList();
+                if (0 < limit1 && limit1 < _resultList.Count)
+                {
+                    _resultList.RemoveRange(limit1, _resultList.Count - limit1);
+                }
+            }
             List<string> lines1 = new List<string>();
             if (0 < _resultList.Count)
             {
