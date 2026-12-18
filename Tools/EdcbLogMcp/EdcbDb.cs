@@ -20,6 +20,9 @@ namespace EdcbLogMcp
     /// </summary>
     public sealed class EdcbDb
     {
+        /// <summary>データベース名。EpgTimer も、この名前に固定している(設定項目は無い)</summary>
+        const string DatabaseName = "EDCB";
+
         readonly string _connectionString;
         readonly string _configError;
 
@@ -28,18 +31,19 @@ namespace EdcbLogMcp
 
         public EdcbDb()
         {
+            // 接続先は、EpgTimer の「録画ログ」の設定(SQLServerコンピュータ名・インスタンス名)と同じにする。
+            // その設定は EpgTimer.exe.xml に保存されているので、通常は、そのパス(EDCB_EPGTIMER_XML)だけを渡す。
+            // EDCB_SQL_DATASOURCE は、EpgTimer.exe.xml を読めない場合だけに使う、例外用の直接指定。
             string dataSource = Environment.GetEnvironmentVariable("EDCB_SQL_DATASOURCE");
-            string database = Environment.GetEnvironmentVariable("EDCB_SQL_DATABASE");
-            if (string.IsNullOrWhiteSpace(database)) { database = "EDCB"; }
 
             if (string.IsNullOrWhiteSpace(dataSource))
             {
-                // EpgTimer.exe.xml の設定(録画ログの「SQLServerコンピュータ名/インスタンス名」)から決める
                 string xmlPath = Environment.GetEnvironmentVariable("EDCB_EPGTIMER_XML");
                 if (string.IsNullOrWhiteSpace(xmlPath))
                 {
-                    _configError = "接続先が未設定です。環境変数 EDCB_SQL_DATASOURCE(例: MYPC または MYPC\\SQLEXPRESS)、" +
-                                   "または EDCB_EPGTIMER_XML(EpgTimer.exe.xml のパス)を設定してください。";
+                    _configError = "接続先が未設定です。環境変数 EDCB_EPGTIMER_XML に、EpgTimer.exe.xml のパスを設定してください" +
+                                   "(接続先は、EpgTimer の「録画ログ」の設定と同じになります)。" +
+                                   "読めない場合だけ、EDCB_SQL_DATASOURCE(例: MYPC または MYPC\\SQLEXPRESS)で直接指定できます。";
                     Description = "(未設定)";
                     return;
                 }
@@ -58,7 +62,7 @@ namespace EdcbLogMcp
             var csb = new SqlConnectionStringBuilder
             {
                 DataSource = dataSource,
-                InitialCatalog = database,
+                InitialCatalog = DatabaseName,
                 IntegratedSecurity = true,
                 TrustServerCertificate = true,
                 Encrypt = SqlConnectionEncryptOption.Optional,
@@ -67,7 +71,7 @@ namespace EdcbLogMcp
                 ConnectTimeout = 10,
             };
             _connectionString = csb.ConnectionString;
-            Description = dataSource + " / " + database;
+            Description = dataSource + " / " + DatabaseName;
         }
 
         /// <summary>
