@@ -22,6 +22,42 @@ namespace EdcbLogMcp
             _db = db;
         }
 
+        /// <summary>
+        /// 放送が終わっていない番組(@now は呼び出し側で渡す)。EpgTimerの isBroadcasted と同じく、開始+長さが現在より前なら終了。
+        /// 開始時刻が未定(StartTimeFlag=0)のものは、まだ放送されていないので含める。長さが未定なら5分として扱う(EpgTimerの PgDurationSecond と同じ)。
+        /// </summary>
+        const string NotYetEnded =
+            "(eei.StartTimeFlag = 0 OR DATEADD(SECOND, " +
+            "CASE WHEN eei.DurationFlag = 0 THEN 300 WHEN eei.durationSec > 2000000000 THEN 2000000000 ELSE eei.durationSec END, " +
+            "eei.start_time) >= @now)";
+
+        static SqlParameter NowParameter()
+        {
+            return new SqlParameter("@now", SqlDbType.DateTime) { Value = DateTime.Now };
+        }
+
+        const string BroadcastDescription =
+            "対象にする番組。notEnded=放送が終わっていない番組だけ(既定。省略した時はこれ)、" +
+            "ended=放送が終わった番組だけ(「放送終了分」「過去分」「放送済み」について尋ねられた時)、all=全て";
+
+        /// <summary>broadcast 引数を解釈する。SQL の絞り込み(無ければ null)と、返す scope の文を返す。不正なら error。</summary>
+        static void ParseBroadcast(string broadcast, out string sqlFilter, out string scope, out string error)
+        {
+            sqlFilter = null; scope = null; error = null;
+            switch ((broadcast ?? "").Trim().ToLowerInvariant())
+            {
+                case "":
+                case "notended":
+                    sqlFilter = NotYetEnded; scope = "放送が終わっていない番組だけ"; break;
+                case "ended":
+                    sqlFilter = "NOT " + NotYetEnded; scope = "放送が終わった番組だけ"; break;
+                case "all":
+                    scope = "放送が終わった番組も含む全て"; break;
+                default:
+                    error = "broadcast は notEnded / ended / all のどれかで指定してください: " + broadcast; break;
+            }
+        }
+
         static bool Flag(SqlDataReader r, int ordinal)
         {
             return !r.IsDBNull(ordinal) && Convert.ToBoolean(r.GetValue(ordinal));
@@ -34,11 +70,18 @@ namespace EdcbLogMcp
 
         [McpServerTool(Name = "search_log_list", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
         [Description("「検索ログ」(EpgTimerの検索ログタブ)の一覧。各検索ログの、名前・検索キーワード・除外キーワード、" +
-                     "検索結果の件数(状態別・未チェックの件数)、Notワードの件数を返す。何も書き込まない。")]
-        public async Task<string> SearchLogList(CancellationToken ct = default)
+                     "検索結果の件数(状態別・未チェックの件数)、Notワードの件数を返す。何も書き込まない。" +
+                     "検索ログは、これから放送される番組に録画すべきものが無いかを確かめるためのもの。件数は、既定(broadcast を省略した時)では、放送が終わっていない番組だけを数える" +
+                     "(放送済みの番組は、確認しても意味がないので、含めない)。「放送終了分について」と頼まれた時だけ、broadcast=ended にする。")]
+        public async Task<string> SearchLogList(
+            [Description(BroadcastDescription)] string broadcast = null,
+            CancellationToken ct = default)
         {
             try
             {
+                ParseBroadcast(broadcast, out string broadcastFilter, out string scope, out string broadcastError);
+                if (broadcastError != null) { return Out.Error(broadcastError); }
+
                 var logs = await _db.QueryAsync(
                     "SELECT sl.ID, sl.name, sl.tabID, sl.lastUpdate, k.andKey, k.notKey, k.regExpFlag, k.titleOnlyFlag " +
                     "FROM searchLog sl LEFT JOIN EpgSearchKeyInfo k ON sl.EpgSearchKeyInfoID = k.ID " +
@@ -57,14 +100,17 @@ namespace EdcbLogMcp
 
                 // 検索結果の件数(状態別、チェック済みか)
                 var counts = await _db.QueryAsync(
-                    "SELECT searchLogID, recodeStatus, confirmed, COUNT(*) FROM searchLogResult GROUP BY searchLogID, recodeStatus, confirmed",
+                    "SELECT slr.searchLogID, slr.recodeStatus, slr.confirmed, COUNT(*) " +
+                    "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID " +
+                    (broadcastFilter == null ? "" : "WHERE " + broadcastFilter + " ") +
+                    "GROUP BY slr.searchLogID, slr.recodeStatus, slr.confirmed",
                     r => new
                     {
                         LogId = Convert.ToInt64(r.GetValue(0)),
                         Status = Convert.ToInt32(r.GetValue(1)),
                         Confirmed = Flag(r, 2),
                         Count = Convert.ToInt64(r.GetValue(3)),
-                    }, ct).ConfigureAwait(false);
+                    }, ct, NowParameter()).ConfigureAwait(false);
 
                 var notWords = await _db.QueryAsync(
                     "SELECT searchLogID, COUNT(*) FROM searchLogNotWord GROUP BY searchLogID",
@@ -95,7 +141,12 @@ namespace EdcbLogMcp
                         notWordCount = notWords.Where(n => n.LogId == l.Id).Sum(n => n.Count),
                     };
                 }).ToList();
-                return Out.Json(new { count = list.Count, searchLogs = list });
+                return Out.Json(new
+                {
+                    count = list.Count,
+                    scope,
+                    searchLogs = list,
+                });
             }
             catch (Exception ex)
             {
@@ -106,11 +157,14 @@ namespace EdcbLogMcp
         [McpServerTool(Name = "search_log_results", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
         [Description("1つの検索ログの検索結果(放送日時の順)。各番組の、状態(録画済み判定の結果。NONE=記録なし)・チェック済みか・番組名・ジャンルを返す。" +
                      "「録画済みと表示されているのに別の回では」「録画済みと表示されないのに録画済みでは」のような点検に使う。" +
-                     "疑わしい番組名は rec_log_check で、録画ログとの照合を確かめられる。")]
+                     "疑わしい番組名は rec_log_check で、録画ログとの照合を確かめられる。" +
+                     "検索ログは、これから放送される番組に録画すべきものが無いかを確かめるためのもの。既定(broadcast を省略した時)では、放送が終わっていない番組だけを返す" +
+                     "(放送済みの番組は、確認しても意味がないので、含めない)。「放送終了分について調べて」のように頼まれた時だけ、broadcast=ended にする。")]
         public async Task<string> SearchLogResults(
             [Description("検索ログのID(search_log_list の id)")] long searchLogId,
             [Description("状態で絞る。「録画完了,予約済み」のように名前で指定。記録なしだけを見るときは NONE。省略すると全て")] string status = null,
             [Description("チェック済みを除く(既定false)")] bool onlyUnchecked = false,
+            [Description(BroadcastDescription)] string broadcast = null,
             [Description("件数(1〜200、既定50)")] int limit = 50,
             [Description("読み飛ばす件数(既定0)")] int offset = 0,
             [Description("番組情報の説明文も返す(既定false。長いので、必要な時だけ)")] bool includeDescription = false,
@@ -120,6 +174,8 @@ namespace EdcbLogMcp
             {
                 limit = Out.Clamp(limit, 1, MaxLimit);
                 offset = Math.Max(0, offset);
+                ParseBroadcast(broadcast, out string broadcastFilter, out string scope, out string broadcastError);
+                if (broadcastError != null) { return Out.Error(broadcastError); }
 
                 var where = new StringBuilder("slr.searchLogID = @logId");
                 if (!string.IsNullOrWhiteSpace(status))
@@ -140,14 +196,17 @@ namespace EdcbLogMcp
                     if (values.Count > 0) { where.Append(" AND slr.recodeStatus IN (" + string.Join(",", values) + ")"); }
                 }
                 if (onlyUnchecked) { where.Append(" AND slr.confirmed = 0"); }
+                if (broadcastFilter != null) { where.Append(" AND " + broadcastFilter); }
 
+                // 放送済みだけを見る時は、新しい方から(件数で切っても、直近のものが見える)
+                bool ended = broadcastFilter != null && broadcastFilter != NotYetEnded;
                 string from1 = "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID WHERE " + where;
-                var countParams = new[] { new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId } };
+                var countParams = new[] { new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId }, NowParameter() };
                 long total = await _db.ScalarAsync("SELECT COUNT(*) " + from1, ct, countParams).ConfigureAwait(false);
 
                 var rows = await _db.QueryAsync(
                     "SELECT slr.ID, slr.recodeStatus, slr.confirmed, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char " +
-                    from1 + " ORDER BY eei.start_time, slr.ID OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY",
+                    from1 + (ended ? " ORDER BY eei.start_time DESC, slr.ID DESC" : " ORDER BY eei.start_time, slr.ID") + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY",
                     r => (object)new
                     {
                         id = Convert.ToInt64(r.GetValue(0)),
@@ -160,9 +219,18 @@ namespace EdcbLogMcp
                     }, ct,
                     new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId },
                     new SqlParameter("@offset", SqlDbType.Int) { Value = offset },
-                    new SqlParameter("@limit", SqlDbType.Int) { Value = limit }).ConfigureAwait(false);
+                    new SqlParameter("@limit", SqlDbType.Int) { Value = limit },
+                    NowParameter()).ConfigureAwait(false);
 
-                return Out.Json(new { searchLogId, total, offset, count = rows.Count, results = rows });
+                return Out.Json(new
+                {
+                    searchLogId,
+                    scope,
+                    total,
+                    offset,
+                    count = rows.Count,
+                    results = rows,
+                });
             }
             catch (Exception ex)
             {

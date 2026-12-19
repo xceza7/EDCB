@@ -17,10 +17,13 @@ EDCB の「録画ログ」「検索ログ」を、AI(Claude Code、Claude Deskto
 Claude Code や Claude Desktop に、日本語で頼みます。
 
 - 「検索ログの一覧を見せて」
+- 「確認すべき検索結果はある?」
 - 「検索ログ『○○』で、録画済みと表示されている番組の中に、別の回なのに録画済みとされているものがないか、点検して」
 - 「検索ログ『○○』で、録画済みの表示が無い番組のうち、本当は録画済みのものがないか、調べて」
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
+
+検索ログは、**これから放送される番組**に、録画すべきものが無いかを確かめるためのものです。AI は、特に頼まなければ、放送が終わった番組を見ません(件数にも数えません)。過去を調べたいときだけ、そう頼みます(例: 「放送終了分について調べて」)。
 
 AI が出した指摘は、あくまで参考です。判定を直すかどうかは、人間が決めます。直すときは、EpgTimer の検索ログの検索結果を右クリックして、「録画ステータス変更」で、手動で直します。
 
@@ -197,7 +200,11 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 ### search_log_list
 
-引数なし。返す値: `searchLogs`(`id` `name` `keyword` `notKeyword` `regex` `titleOnly` `tabId` `lastUpdate` `resultTotal` `resultUnchecked` `resultsByStatus` `notWordCount`)。
+| 引数 | 内容 |
+|---|---|
+| `broadcast` | 対象にする番組。`notEnded`=放送が終わっていない番組だけ(既定)、`ended`=放送が終わった番組だけ、`all`=全て |
+
+返す値: `scope`、`searchLogs`(`id` `name` `keyword` `notKeyword` `regex` `titleOnly` `tabId` `lastUpdate` `resultTotal` `resultUnchecked` `resultsByStatus` `notWordCount`)。件数は、`broadcast` に従う(「放送が終わった」の定義は、下の「検索ログの対象」)。
 
 ### search_log_results
 
@@ -206,10 +213,17 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 | `searchLogId` (必須) | 検索ログの ID |
 | `status` | 状態で絞る。記録なしは `NONE` |
 | `onlyUnchecked` | チェック済みを除く(既定 false) |
+| `broadcast` | `search_log_list` と同じ(`notEnded`(既定) / `ended` / `all`) |
 | `limit` / `offset` | 1〜200(既定50) / 既定0 |
 | `includeDescription` | 説明文も返す(既定 false) |
 
-返す値: `total`、`offset`、`count`、`results`(`id` `status` `checked` `start` `title` `genre`)。放送日時の順。
+返す値: `scope`、`total`、`offset`、`count`、`results`(`id` `status` `checked` `start` `title` `genre`)。放送日時の順(`ended` の時だけ、新しい方から)。既定では、放送が終わっていない番組だけ。
+
+### 検索ログの対象
+
+検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。
+
+「放送が終わった」は、EpgTimer の `isBroadcasted` と同じく、**開始時刻 + 長さが、現在より前**。開始時刻が未定の番組は、まだ放送されていないので、含める。長さが未定の番組は、5分として扱う(EpgTimer の `PgDurationSecond` と同じ)。現在時刻は、MCP サーバーを動かしている PC の時計。
 
 ### search_log_notwords
 
