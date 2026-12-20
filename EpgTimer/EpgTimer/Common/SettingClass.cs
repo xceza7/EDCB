@@ -819,6 +819,16 @@ namespace EpgTimer
         }
         bool _RecLog_SearchLog_IsEnabled = false;
         /// <summary>
+        /// 検索ログを保存するたびに、放送が終わって30日が過ぎた検索結果を、自動で削除する。
+        /// 既定は削除しない(記録として残す)。削除したいときは、検索ログのメニューから手動で削除できる。
+        /// </summary>
+        public bool RecLog_SearchLog_AutoDeleteBroadcasted
+        {
+            get { return _RecLog_SearchLog_AutoDeleteBroadcasted; }
+            set { _RecLog_SearchLog_AutoDeleteBroadcasted = value; }
+        }
+        bool _RecLog_SearchLog_AutoDeleteBroadcasted = false;
+        /// <summary>
         /// 
         /// </summary>
         public string RecLog_DB_MachineName

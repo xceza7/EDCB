@@ -97,6 +97,78 @@ namespace EpgTimer.UserCtrlView
             listView_Result.ItemsSource = _searchLogResultItems;
 
             reset_ServiceEditor();
+            //
+            addMenuItems_OldBroadcasted(listView_SearchLog.ContextMenu);
+            addMenuItems_OldBroadcasted(listView_SearchLog.Resources["itemMenu"] as ContextMenu);
+        }
+
+        /// <summary>
+        /// 放送が終わって日数が過ぎた検索結果を削除するメニュー(手動で削除、自動で削除の切り替え)を追加する
+        /// </summary>
+        void addMenuItems_OldBroadcasted(ContextMenu menu0)
+        {
+            if (menu0 == null) { return; }
+            //
+            string days1 = DB_SearchLogResult.RETENTION_DAYS_BROADCASTED.ToString();
+            MenuItem menuDelete1 = new MenuItem() { Header = "放送後" + days1 + "日を過ぎた結果を削除…(_O)" };
+            menuDelete1.Click += menu_SearchLog_DeleteOldBroadcasted_Click;
+            MenuItem menuAuto1 = new MenuItem() { Header = "放送後" + days1 + "日を過ぎた結果を自動で削除(_A)", IsCheckable = true };
+            menuAuto1.Click += menu_SearchLog_AutoDeleteBroadcasted_Click;
+            menu0.Items.Add(new Separator());
+            menu0.Items.Add(menuDelete1);
+            menu0.Items.Add(menuAuto1);
+            menu0.Opened += delegate
+            {
+                menuAuto1.IsChecked = Settings.Instance.RecLog_SearchLog_AutoDeleteBroadcasted;
+            };
+        }
+
+        /// <summary>
+        /// 放送が終わって日数が過ぎた検索結果を、全ての検索ログから、手動で削除する
+        /// </summary>
+        private void menu_SearchLog_DeleteOldBroadcasted_Click(object sender, RoutedEventArgs e)
+        {
+            int days1 = DB_SearchLogResult.RETENTION_DAYS_BROADCASTED;
+            int count1 = db_SearchLog.countOldBroadcastedResults();
+            if (count1 < 0)
+            {
+                MessageBox.Show("検索結果の件数を数えられませんでした。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (count1 == 0)
+            {
+                MessageBox.Show("放送が終わって" + days1 + "日が過ぎた検索結果は、ありません。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (MessageBox.Show("放送が終わって" + days1 + "日が過ぎた検索結果が、" + count1 + "件あります(全ての検索ログの合計)。\n削除すると、元には戻せません。削除しますか？",
+                "検索結果の削除", MessageBoxButton.OKCancel, MessageBoxImage.Exclamation, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+            {
+                return;
+            }
+            Task.Run(() =>
+            {
+                int deleted1 = db_SearchLog.deleteOldBroadcastedResults();
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (deleted1 < 0)
+                    {
+                        MessageBox.Show("検索結果を削除できませんでした。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                    else
+                    {
+                        MessageBox.Show(deleted1 + "件の検索結果を削除しました。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                }));
+            });
+        }
+
+        /// <summary>
+        /// 検索ログを保存するたびに、放送が終わって日数が過ぎた検索結果を自動で削除するかを切り替える
+        /// </summary>
+        private void menu_SearchLog_AutoDeleteBroadcasted_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.Instance.RecLog_SearchLog_AutoDeleteBroadcasted = ((MenuItem)sender).IsChecked;
+            Settings.SaveToXmlFile();
         }
 
         #region - Method -

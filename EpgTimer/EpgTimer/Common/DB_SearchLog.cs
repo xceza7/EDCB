@@ -121,6 +121,56 @@ namespace EpgTimer.Common
             return failedItems1;
         }
 
+        /// <summary>
+        /// 放送が終わって30日が過ぎた検索結果の件数(全ての検索ログの合計)
+        /// </summary>
+        /// <returns>件数。数えられなかった時は-1</returns>
+        public int countOldBroadcastedResults()
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        return _db_SearchLogResult.countOldBroadcasted(-1, cmd1);
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// 放送が終わって30日が過ぎた検索結果を、全ての検索ログから削除する
+        /// </summary>
+        /// <returns>削除した件数。失敗した時は-1</returns>
+        public int deleteOldBroadcastedResults()
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        return _db_SearchLogResult.deleteOldBroadcasted(-1, cmd1);
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+            }
+
+            return -1;
+        }
+
         public void insertNotWordItem(SearchLogNotWordItem notWordItem0)
         {
             _db_NotWord.insert(notWordItem0);

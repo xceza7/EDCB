@@ -161,34 +161,66 @@ namespace EpgTimer.Common
             _db_EpgEventInfo.delete(
                 results_DB1.Select(x => x.epgEventInfoID), cmd0);
             //
-            deleteOldBroadcasted(logItem0, cmd0);
+            // 放送済みの結果は、記録として残したい場合もあるので、設定で有効にした時だけ、自動で削除する
+            // (IDが負のままだと、全ての検索ログが対象になってしまうので、IDがあるものだけ)
+            if (Settings.Instance.RecLog_SearchLog_AutoDeleteBroadcasted && 0 <= logItem0.ID)
+            {
+                deleteOldBroadcasted(logItem0.ID, cmd0);
+            }
         }
 
         /// <summary>
-        /// 放送が終わってから、この日数が過ぎた検索結果は削除する。
+        /// 放送が終わってから、この日数が過ぎた検索結果を、削除の対象にする。
         /// 検索ログは、これから放送される番組を調べるためのもので、放送済みの結果は表示されない。
         /// select()は放送済みの結果を読まないので、update4LogItem()でも消えず、放置すると増え続ける。
         /// </summary>
         public const int RETENTION_DAYS_BROADCASTED = 30;
 
         /// <summary>
+        /// 削除の対象(放送が終わってから RETENTION_DAYS_BROADCASTED 日が過ぎた検索結果)の条件。
+        /// searchLogID0が0以上なら、その検索ログだけ。負なら、全ての検索ログ。
+        /// </summary>
+        string getCondition_OldBroadcasted(long searchLogID0)
+        {
+            string condition1 = DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + "<" +
+                q(DateTime.Now.AddDays(-RETENTION_DAYS_BROADCASTED).ToString(DB_EpgEventInfo.startTimeStrFormat));
+            if (0 <= searchLogID0)
+            {
+                condition1 += " AND " + TABLE_NAME_ABBR + "." + COLUMN_searchLogID + "=" + searchLogID0;
+            }
+
+            return condition1;
+        }
+
+        /// <summary>
+        /// 削除の対象になる検索結果の件数
+        /// </summary>
+        /// <param name="searchLogID0">0以上ならその検索ログだけ。負なら、全ての検索ログ</param>
+        public int countOldBroadcasted(long searchLogID0, SqlCommand cmd0)
+        {
+            cmd0.CommandText = "SELECT COUNT(*) FROM " + tableName + " " + TABLE_NAME_ABBR +
+                " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
+                " WHERE " + getCondition_OldBroadcasted(searchLogID0);
+
+            return (int)cmd0.ExecuteScalar();
+        }
+
+        /// <summary>
         /// 放送が終わってから RETENTION_DAYS_BROADCASTED 日が過ぎた検索結果を、削除する。
         /// 番組情報は、録画ログなど、他のテーブルから参照されていなければ、一緒に削除する。
         /// </summary>
+        /// <param name="searchLogID0">0以上ならその検索ログだけ。負なら、全ての検索ログ</param>
         /// <returns>削除した検索結果の件数</returns>
-        public int deleteOldBroadcasted(SearchLogItem logItem0, SqlCommand cmd0)
+        public int deleteOldBroadcasted(long searchLogID0, SqlCommand cmd0)
         {
-            if (logItem0.ID < 0) { return 0; }
-            //
             List<long> ids1 = new List<long>();
             List<long> epgIDs1 = new List<long>();
             cmd0.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + ", " + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID +
                 " FROM " + tableName + " " + TABLE_NAME_ABBR +
                 " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
                 " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
-                " WHERE " + TABLE_NAME_ABBR + "." + COLUMN_searchLogID + "=" + logItem0.ID +
-                " AND " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + "<" +
-                q(DateTime.Now.AddDays(-RETENTION_DAYS_BROADCASTED).ToString(DB_EpgEventInfo.startTimeStrFormat));
+                " WHERE " + getCondition_OldBroadcasted(searchLogID0);
             using (SqlDataReader reader1 = cmd0.ExecuteReader())
             {
                 while (reader1.Read())
