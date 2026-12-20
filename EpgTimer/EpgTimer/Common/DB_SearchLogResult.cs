@@ -160,6 +160,52 @@ namespace EpgTimer.Common
             delete(results_DB1, cmd0);
             _db_EpgEventInfo.delete(
                 results_DB1.Select(x => x.epgEventInfoID), cmd0);
+            //
+            deleteOldBroadcasted(logItem0, cmd0);
+        }
+
+        /// <summary>
+        /// 放送が終わってから、この日数が過ぎた検索結果は削除する。
+        /// 検索ログは、これから放送される番組を調べるためのもので、放送済みの結果は表示されない。
+        /// select()は放送済みの結果を読まないので、update4LogItem()でも消えず、放置すると増え続ける。
+        /// </summary>
+        public const int RETENTION_DAYS_BROADCASTED = 30;
+
+        /// <summary>
+        /// 放送が終わってから RETENTION_DAYS_BROADCASTED 日が過ぎた検索結果を、削除する。
+        /// 番組情報は、録画ログなど、他のテーブルから参照されていなければ、一緒に削除する。
+        /// </summary>
+        /// <returns>削除した検索結果の件数</returns>
+        public int deleteOldBroadcasted(SearchLogItem logItem0, SqlCommand cmd0)
+        {
+            if (logItem0.ID < 0) { return 0; }
+            //
+            List<long> ids1 = new List<long>();
+            List<long> epgIDs1 = new List<long>();
+            cmd0.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + ", " + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID +
+                " FROM " + tableName + " " + TABLE_NAME_ABBR +
+                " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
+                " WHERE " + TABLE_NAME_ABBR + "." + COLUMN_searchLogID + "=" + logItem0.ID +
+                " AND " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + "<" +
+                q(DateTime.Now.AddDays(-RETENTION_DAYS_BROADCASTED).ToString(DB_EpgEventInfo.startTimeStrFormat));
+            using (SqlDataReader reader1 = cmd0.ExecuteReader())
+            {
+                while (reader1.Read())
+                {
+                    ids1.Add((long)reader1[0]);
+                    epgIDs1.Add((long)reader1[1]);
+                }
+            }
+            // 件数が多くても、SQLが長くなりすぎないよう、分けて削除する
+            const int chunkSize1 = 500;
+            for (int i1 = 0; i1 < ids1.Count; i1 += chunkSize1)
+            {
+                base.delete_(ids1.Skip(i1).Take(chunkSize1).ToList(), cmd0);
+                _db_EpgEventInfo.delete(epgIDs1.Skip(i1).Take(chunkSize1).ToList(), cmd0);
+            }
+
+            return ids1.Count;
         }
 
         public override SearchLogResultItem getItem(SqlDataReader reader0, ref int i0)
