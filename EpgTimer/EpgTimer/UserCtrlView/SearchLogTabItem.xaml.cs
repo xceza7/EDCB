@@ -55,6 +55,8 @@ namespace EpgTimer.UserCtrlView
         int _counter_ReserveInfoUpdated = 0;
         /// <summary>検索結果の状態を、予約の状態に合わせ済みか</summary>
         bool _isReserveInfoReflected = false;
+        /// <summary>DBへの保存中に、もう一度保存するよう頼まれた(保存が終わったら、もう一度保存する)</summary>
+        bool _isUpdateResultDBPending = false;
         SearchLogItem _logItem_Drag = null;
         MenuItem _menuItem_Move2Tab = new MenuItem() { Header = "タブ間移動" };
         MenuItem _menuItem_Move2Tab_None = new MenuItem() { Header = "(なし)" };
@@ -181,7 +183,9 @@ namespace EpgTimer.UserCtrlView
         {
             if (_bgw_UpdateResultDB.IsBusy)
             {
+                // 保存中に頼まれた分(直後に終わった検索の結果など)を取りこぼさないよう、終わってから、もう一度保存する
                 Trace.WriteLine("_bgw_UpdateResultDB.IsBusy");
+                _isUpdateResultDBPending = true;
             }
             else
             {
@@ -321,6 +325,11 @@ namespace EpgTimer.UserCtrlView
                 panel_Progress_Search.Visibility = Visibility.Collapsed;
                 panel_Progress_DB.Visibility = Visibility.Collapsed;
                 changeVisibility_Resutltems();
+                if (_isUpdateResultDBPending)
+                {
+                    _isUpdateResultDBPending = false;
+                    updateResultDB();
+                }
             };
         }
 
@@ -1095,7 +1104,9 @@ namespace EpgTimer.UserCtrlView
                     //
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (isUpdated1)
+                        // 検索中・保存中に一覧を入れ替えると、検索済みの検索ログが、DBから読み直した古い状態に戻り、
+                        // 検索結果が消えてしまう(その状態が、そのまま保存される)ので、終わるまで入れ替えない
+                        if (isUpdated1 && !_bgw_UpdateSearchResults.IsBusy && !_bgw_UpdateResultDB.IsBusy)
                         {
                             _searchLogItems.Clear();
                             foreach (var logItem1 in searchLogItems1)
