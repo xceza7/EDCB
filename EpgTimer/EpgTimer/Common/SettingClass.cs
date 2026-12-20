@@ -819,15 +819,41 @@ namespace EpgTimer
         }
         bool _RecLog_SearchLog_IsEnabled = false;
         /// <summary>
-        /// 検索ログを保存するたびに、放送が終わって30日が過ぎた検索結果を、自動で削除する。
-        /// 既定は削除しない(記録として残す)。削除したいときは、検索ログのメニューから手動で削除できる。
+        /// 検索ログを保存するたびに、放送が終わって30日が過ぎた検索結果を、自動で削除するタブのID。
+        /// 既定は、どのタブも削除しない(記録として残す)。削除したいときは、検索ログのメニューから手動で削除できる。
+        /// 設定ファイルへの保存用。読み書きは、RecLog_SearchLog_IsAutoDeleteBroadcasted() と
+        /// RecLog_SearchLog_SetAutoDeleteBroadcasted() で行う。
         /// </summary>
-        public bool RecLog_SearchLog_AutoDeleteBroadcasted
+        public List<long> RecLog_SearchLog_AutoDeleteTabIDs
         {
-            get { return _RecLog_SearchLog_AutoDeleteBroadcasted; }
-            set { _RecLog_SearchLog_AutoDeleteBroadcasted = value; }
+            get { return _RecLog_SearchLog_AutoDeleteTabIDs; }
+            set { _RecLog_SearchLog_AutoDeleteTabIDs = value ?? new List<long>(); }
         }
-        bool _RecLog_SearchLog_AutoDeleteBroadcasted = false;
+        List<long> _RecLog_SearchLog_AutoDeleteTabIDs = new List<long>();
+        readonly object _lock_RecLog_SearchLog_AutoDeleteTabIDs = new object();
+
+        /// <summary>
+        /// そのタブは、放送後の検索結果を自動で削除するか(バックグラウンドのスレッドからも呼ばれる)
+        /// </summary>
+        public bool RecLog_SearchLog_IsAutoDeleteBroadcasted(long tabID0)
+        {
+            List<long> tabIDs1 = _RecLog_SearchLog_AutoDeleteTabIDs;   // 差し替え方式なので、控えを読めば、途中で変わらない
+            return tabIDs1.Contains(tabID0);
+        }
+
+        public void RecLog_SearchLog_SetAutoDeleteBroadcasted(long tabID0, bool isEnabled0)
+        {
+            lock (_lock_RecLog_SearchLog_AutoDeleteTabIDs)
+            {
+                List<long> tabIDs1 = new List<long>(_RecLog_SearchLog_AutoDeleteTabIDs);
+                tabIDs1.Remove(tabID0);
+                if (isEnabled0)
+                {
+                    tabIDs1.Add(tabID0);
+                }
+                _RecLog_SearchLog_AutoDeleteTabIDs = tabIDs1;
+            }
+        }
         /// <summary>
         /// 
         /// </summary>

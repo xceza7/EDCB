@@ -103,33 +103,36 @@ namespace EpgTimer.UserCtrlView
         }
 
         /// <summary>
-        /// 放送が終わって日数が過ぎた検索結果を削除するメニュー(手動で削除、自動で削除の切り替え)を追加する
+        /// 放送が終わって日数が過ぎた検索結果を削除するメニュー(手動で削除、自動で削除の切り替え)を追加する。
+        /// どちらも、このタブの、全ての検索ログが対象
         /// </summary>
         void addMenuItems_OldBroadcasted(ContextMenu menu0)
         {
             if (menu0 == null) { return; }
             //
             string days1 = DB_SearchLogResult.RETENTION_DAYS_BROADCASTED.ToString();
-            MenuItem menuDelete1 = new MenuItem() { Header = "放送後" + days1 + "日を過ぎた結果を削除…(_O)" };
+            MenuItem menuDelete1 = new MenuItem() { Header = "このタブの、放送後" + days1 + "日を過ぎた結果を削除…(_O)" };
             menuDelete1.Click += menu_SearchLog_DeleteOldBroadcasted_Click;
-            MenuItem menuAuto1 = new MenuItem() { Header = "放送後" + days1 + "日を過ぎた結果を自動で削除(_A)", IsCheckable = true };
+            MenuItem menuAuto1 = new MenuItem() { Header = "このタブの、放送後" + days1 + "日を過ぎた結果を自動で削除(_A)", IsCheckable = true };
             menuAuto1.Click += menu_SearchLog_AutoDeleteBroadcasted_Click;
             menu0.Items.Add(new Separator());
             menu0.Items.Add(menuDelete1);
             menu0.Items.Add(menuAuto1);
             menu0.Opened += delegate
             {
-                menuAuto1.IsChecked = Settings.Instance.RecLog_SearchLog_AutoDeleteBroadcasted;
+                menuAuto1.IsChecked = Settings.Instance.RecLog_SearchLog_IsAutoDeleteBroadcasted(tabInfo.ID);
             };
         }
 
         /// <summary>
-        /// 放送が終わって日数が過ぎた検索結果を、全ての検索ログから、手動で削除する
+        /// 放送が終わって日数が過ぎた検索結果を、このタブの、全ての検索ログから、手動で削除する
         /// </summary>
         private void menu_SearchLog_DeleteOldBroadcasted_Click(object sender, RoutedEventArgs e)
         {
             int days1 = DB_SearchLogResult.RETENTION_DAYS_BROADCASTED;
-            int count1 = db_SearchLog.countOldBroadcastedResults();
+            long tabID1 = tabInfo.ID;
+            string tabName1 = "タブ「" + tabInfo.header + "」";
+            int count1 = db_SearchLog.countOldBroadcastedResults(tabID1);
             if (count1 < 0)
             {
                 MessageBox.Show("検索結果の件数を数えられませんでした。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -137,17 +140,17 @@ namespace EpgTimer.UserCtrlView
             }
             if (count1 == 0)
             {
-                MessageBox.Show("放送が終わって" + days1 + "日が過ぎた検索結果は、ありません。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(tabName1 + "には、放送が終わって" + days1 + "日が過ぎた検索結果は、ありません。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            if (MessageBox.Show("放送が終わって" + days1 + "日が過ぎた検索結果が、" + count1 + "件あります(全ての検索ログの合計)。\n削除すると、元には戻せません。削除しますか？",
+            if (MessageBox.Show(tabName1 + "の全ての検索ログで、放送が終わって" + days1 + "日が過ぎた検索結果が、" + count1 + "件あります。\n削除すると、元には戻せません。削除しますか？",
                 "検索結果の削除", MessageBoxButton.OKCancel, MessageBoxImage.Exclamation, MessageBoxResult.Cancel) != MessageBoxResult.OK)
             {
                 return;
             }
             Task.Run(() =>
             {
-                int deleted1 = db_SearchLog.deleteOldBroadcastedResults();
+                int deleted1 = db_SearchLog.deleteOldBroadcastedResults(tabID1);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (deleted1 < 0)
@@ -156,18 +159,18 @@ namespace EpgTimer.UserCtrlView
                     }
                     else
                     {
-                        MessageBox.Show(deleted1 + "件の検索結果を削除しました。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
+                        MessageBox.Show(tabName1 + "から、" + deleted1 + "件の検索結果を削除しました。", "検索結果の削除", MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                 }));
             });
         }
 
         /// <summary>
-        /// 検索ログを保存するたびに、放送が終わって日数が過ぎた検索結果を自動で削除するかを切り替える
+        /// このタブの検索ログを保存するたびに、放送が終わって日数が過ぎた検索結果を自動で削除するかを切り替える
         /// </summary>
         private void menu_SearchLog_AutoDeleteBroadcasted_Click(object sender, RoutedEventArgs e)
         {
-            Settings.Instance.RecLog_SearchLog_AutoDeleteBroadcasted = ((MenuItem)sender).IsChecked;
+            Settings.Instance.RecLog_SearchLog_SetAutoDeleteBroadcasted(tabInfo.ID, ((MenuItem)sender).IsChecked);
             Settings.SaveToXmlFile();
         }
 

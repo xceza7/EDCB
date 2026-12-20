@@ -122,10 +122,10 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 放送が終わって30日が過ぎた検索結果の件数(全ての検索ログの合計)
+        /// そのタブの、全ての検索ログで、放送が終わって30日が過ぎた検索結果の件数
         /// </summary>
         /// <returns>件数。数えられなかった時は-1</returns>
-        public int countOldBroadcastedResults()
+        public int countOldBroadcastedResults(long tabID0)
         {
             try
             {
@@ -134,7 +134,7 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        return _db_SearchLogResult.countOldBroadcasted(-1, cmd1);
+                        return _db_SearchLogResult.countOldBroadcastedInTab(tabID0, cmd1);
                     }
                 }
             }
@@ -147,10 +147,10 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 放送が終わって30日が過ぎた検索結果を、全ての検索ログから削除する
+        /// そのタブの、全ての検索ログから、放送が終わって30日が過ぎた検索結果を削除する
         /// </summary>
         /// <returns>削除した件数。失敗した時は-1</returns>
-        public int deleteOldBroadcastedResults()
+        public int deleteOldBroadcastedResults(long tabID0)
         {
             try
             {
@@ -159,7 +159,7 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        return _db_SearchLogResult.deleteOldBroadcasted(-1, cmd1);
+                        return _db_SearchLogResult.deleteOldBroadcastedInTab(tabID0, cmd1);
                     }
                 }
             }
