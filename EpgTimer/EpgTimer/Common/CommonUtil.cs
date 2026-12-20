@@ -135,7 +135,11 @@ namespace EpgTimer
         /// <summary>非同期のメッセージボックスを表示</summary>
         public static void DispatcherMsgBoxShow(string message, string caption = "", MessageBoxButton button = MessageBoxButton.OK, MessageBoxImage icon = MessageBoxImage.None)
         {
-            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => MessageBox.Show(message, caption, button, icon)));
+            // バックグラウンドのスレッドから呼ばれても表示できるように、UIスレッドのDispatcherを使う。
+            // Dispatcher.CurrentDispatcher は、バックグラウンドのスレッドではメッセージループの無い新しいものになり、
+            // メッセージボックスが表示されずに、エラーが消えてしまう。
+            Dispatcher dispatcher1 = (Application.Current != null ? Application.Current.Dispatcher : Dispatcher.CurrentDispatcher);
+            dispatcher1.BeginInvoke(new Action(() => MessageBox.Show(message, caption, button, icon)));
         }
 
         /// <summary>ウィンドウがあれば取得する</summary>

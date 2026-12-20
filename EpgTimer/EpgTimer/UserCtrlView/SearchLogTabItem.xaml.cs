@@ -50,6 +50,8 @@ namespace EpgTimer.UserCtrlView
         BackgroundWorker _bgw_UpdateReserveInfo = new BackgroundWorker();
         BackgroundWorker _bgw_UpdateResultDB = new BackgroundWorker();
         bool _isEpgUpdated = true;
+        /// <summary>全て検索で、最後に起きた通信エラー(エラーが無ければCMD_SUCCESS)</summary>
+        ErrCode _searchErr = ErrCode.CMD_SUCCESS;
         int _counter_ReserveInfoUpdated = 0;
         /// <summary>検索結果の状態を、予約の状態に合わせ済みか</summary>
         bool _isReserveInfoReflected = false;
@@ -190,21 +192,69 @@ namespace EpgTimer.UserCtrlView
         void init_bgw_UpdateSearchResults()
         {
             _bgw_UpdateSearchResults.WorkerReportsProgress = true;
-            _bgw_UpdateSearchResults.DoWork += delegate
+            _bgw_UpdateSearchResults.DoWork += (object sender, DoWorkEventArgs e) =>
             {
-                db_SearchLog.getSearchResults(_searchLogItems, search, _bgw_UpdateSearchResults);
+                _searchErr = ErrCode.CMD_SUCCESS;
+                e.Result = db_SearchLog.getSearchResults(_searchLogItems, searchWithErrorRecorded, _bgw_UpdateSearchResults);
             };
             _bgw_UpdateSearchResults.ProgressChanged += (object sender, ProgressChangedEventArgs e) =>
             {
                 progressBar_Search.Value = e.ProgressPercentage;
             };
-            _bgw_UpdateSearchResults.RunWorkerCompleted += delegate
+            _bgw_UpdateSearchResults.RunWorkerCompleted += (object sender, RunWorkerCompletedEventArgs e) =>
             {
-                _isEpgUpdated = false;
+                List<SearchLogItem> failedItems1 = (e.Error == null ? e.Result as List<SearchLogItem> : null) ?? _searchLogItems.ToList();
+                // 検索に失敗した検索ログがある間は「検索済み」にせず、次に表示するときに、もう一度検索する
+                _isEpgUpdated = (0 < failedItems1.Count);
                 listView_SearchLog.SelectedItems.Clear();
                 reflectReserveStatusNow();  // 状態は録画ログから作り直されるので、現在の予約を優先させる
                 updateResultDB();
+                if (0 < failedItems1.Count)
+                {
+                    showSearchFailed(failedItems1);
+                }
             };
+        }
+
+        /// <summary>
+        /// 検索に失敗した検索ログを知らせる。
+        /// 失敗した検索ログの検索結果は、前回のままで変わらない(表示が古い・0件になっていることがある)。
+        /// </summary>
+        void showSearchFailed(List<SearchLogItem> failedItems0)
+        {
+            const int maxNames1 = 10;
+            string names1 = string.Join("、", failedItems0.Take(maxNames1).Select(x1 => "「" + x1.name + "」"));
+            if (maxNames1 < failedItems0.Count)
+            {
+                names1 += " ほか" + (failedItems0.Count - maxNames1) + "件";
+            }
+            string cause1;
+            if (_searchErr != ErrCode.CMD_SUCCESS)
+            {
+                cause1 = CommonManager.GetErrCodeText(_searchErr) ?? "EpgTimerSrvとの通信中にエラーが発生しました。";
+            }
+            else
+            {
+                cause1 = "検索中にエラーが発生しました。";
+            }
+            MessageBox.Show(cause1 + "\n\n検索できなかった検索ログ(検索結果は前回のままです):\n" + names1
+                + "\n\n次にこのタブを表示するときに、もう一度検索します。",
+                "検索ログの検索", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        /// <summary>
+        /// 全て検索用。バックグラウンドのスレッドから呼ばれるので、メッセージは出さず、失敗の原因だけ控える。
+        /// </summary>
+        /// <returns>成功したらtrue</returns>
+        bool searchWithErrorRecorded(SearchLogItem logItem0)
+        {
+            ErrCode err1 = search(logItem0);
+            if (err1 != ErrCode.CMD_SUCCESS)
+            {
+                _searchErr = err1;
+                return false;
+            }
+            return true;
         }
 
         void init_bgw_UpdateTabItem()
@@ -534,11 +584,15 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
-        void search(SearchLogItem logItem0)
+        /// <summary>
+        /// 検索して、検索結果を入れ替える。失敗したときは、検索結果を変えない。
+        /// </summary>
+        /// <returns>CMD_SUCCESS以外は、EpgTimerSrvとの通信の失敗</returns>
+        ErrCode search(SearchLogItem logItem0)
         {
             var epgList1 = new List<EpgEventInfo>();
             ErrCode err = CommonManager.CreateSrvCtrl().SendSearchPg(new List<EpgSearchKeyInfo>() { logItem0.epgSearchKeyInfoS }, ref epgList1);
-            if (CommonManager.CmdErrMsgTypical(err, "検索") == false) return;
+            if (err != ErrCode.CMD_SUCCESS) return err;
             //
             List<SearchLogResultItem> resultList1 = new List<SearchLogResultItem>();
             DateTime lastUpdate1 = DateTime.Now;
@@ -576,6 +630,7 @@ namespace EpgTimer.UserCtrlView
             {
                 logItem0.resultItems.Add(item);
             }
+            return ErrCode.CMD_SUCCESS;
         }
 
         void openReserveDialog()
@@ -646,14 +701,20 @@ namespace EpgTimer.UserCtrlView
         void search_AddNotWord(List<SearchLogItem> searchLogItems0)
         {
             ObservableCollection<SearchLogResultItem> searchLogResultItems1 = new ObservableCollection<SearchLogResultItem>();
+            ErrCode err1 = ErrCode.CMD_SUCCESS;
             foreach (var logItem1 in searchLogItems0)
             {
-                search(logItem1);
+                ErrCode err2 = search(logItem1);
+                if (err2 != ErrCode.CMD_SUCCESS)
+                {
+                    err1 = err2;
+                }
                 foreach (var resultItem1 in logItem1.resultItems)
                 {
                     searchLogResultItems1.Add(resultItem1);
                 }
             }
+            CommonManager.CmdErrMsgTypical(err1, "検索");   // 失敗した検索ログがあれば、1回だけ知らせる
             db_SearchLog.updateOrInsert(searchLogItems0);
             Dispatcher.BeginInvoke(new Action(() => {
                 listView_Result.ItemsSource = _searchLogResultItems = searchLogResultItems1;
@@ -1160,7 +1221,7 @@ namespace EpgTimer.UserCtrlView
 
             if (_isSearchLogItemEdited)
             {
-                search(logItem_Edit1);
+                CommonManager.CmdErrMsgTypical(search(logItem_Edit1), "検索");
             }
 
             clearEditor();
@@ -1365,7 +1426,7 @@ namespace EpgTimer.UserCtrlView
             }
             logItem_Edit.epgSearchKeyInfoS = getEpgSearchKeyInfoFromEditor(logItem_Edit.epgSearchKeyInfoS.ID);
             logItem_Edit.notWordItem_Replace(_notWordItems);
-            search(logItem_Edit);
+            CommonManager.CmdErrMsgTypical(search(logItem_Edit), "検索");
             db_SearchLog.update_RecodeStatus(logItem_Edit, false);
             clear_searchLogResultItems();
             foreach (var resultItem1 in logItem_Edit.resultItems)

@@ -61,10 +61,15 @@ namespace EpgTimer.Common
         /// EpgSearchKeyInfoと, NotWordとをDBから取得して更新
         /// </summary>
         /// <param name="searchLogItems0"></param>
-        /// <param name="search0"></param>
+        /// <param name="search0">検索を実行する。成功したらtrue</param>
         /// <param name="bgw0"></param>
-        public void getSearchResults(IList<SearchLogItem> searchLogItems0, Action<SearchLogItem> search0, BackgroundWorker bgw0)
+        /// <returns>検索に失敗した検索ログ。失敗したものの検索結果は、前回のまま変わらない</returns>
+        public List<SearchLogItem> getSearchResults(IList<SearchLogItem> searchLogItems0, Func<SearchLogItem, bool> search0, BackgroundWorker bgw0)
         {
+            // 検索中に一覧が差し替えられても、途中で別の検索ログに入れ替わらないよう、最初に控えを取る
+            List<SearchLogItem> items1 = new List<SearchLogItem>(searchLogItems0);
+            List<SearchLogItem> failedItems1 = new List<SearchLogItem>();
+            int i1 = 0;
             try
             {
                 using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
@@ -72,13 +77,28 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        for (int i1 = 0; i1 < searchLogItems0.Count; i1++)
+                        for (; i1 < items1.Count; i1++)
                         {
-                            SearchLogItem item1 = searchLogItems0[i1];
-                            item1.epgSearchKeyInfoS = _db_EpgSearchKeyInfo.select(item1.epgSearchKeyInfoID, cmd1);
-                            item1.notWordItem_Replace(_db_NotWord.getNotWordItems(item1, cmd1));
-                            search0(item1);
-                            update_RecodeStatus(item1, false, cmd1);
+                            SearchLogItem item1 = items1[i1];
+                            // 1つの検索ログで例外が起きても、残りの検索ログの検索は続ける
+                            try
+                            {
+                                item1.epgSearchKeyInfoS = _db_EpgSearchKeyInfo.select(item1.epgSearchKeyInfoID, cmd1);
+                                item1.notWordItem_Replace(_db_NotWord.getNotWordItems(item1, cmd1));
+                                if (!search0(item1))
+                                {
+                                    failedItems1.Add(item1);
+                                }
+                                update_RecodeStatus(item1, false, cmd1);
+                            }
+                            catch (Exception ex0)
+                            {
+                                errLog(ex0);
+                                if (!failedItems1.Contains(item1))
+                                {
+                                    failedItems1.Add(item1);
+                                }
+                            }
                             //
                             bgw0.ReportProgress(i1 + 1);
                         }
@@ -87,8 +107,18 @@ namespace EpgTimer.Common
             }
             catch (Exception ex0)
             {
+                // 接続できなかったなどで、処理できなかった分は、失敗として扱う
                 errLog(ex0);
+                for (; i1 < items1.Count; i1++)
+                {
+                    if (!failedItems1.Contains(items1[i1]))
+                    {
+                        failedItems1.Add(items1[i1]);
+                    }
+                }
             }
+
+            return failedItems1;
         }
 
         public void insertNotWordItem(SearchLogNotWordItem notWordItem0)
