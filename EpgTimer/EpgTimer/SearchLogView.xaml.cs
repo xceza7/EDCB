@@ -247,6 +247,8 @@ namespace EpgTimer
                     }
                 };
                 tab1.ContextMenu.Items.Add(menu_DeleteTab1);
+                // 放送後の検索結果の削除(手動・自動の切り替え)。このタブの、全ての検索ログが対象
+                searchLogTab1.addMenuItems_OldBroadcasted(tab1.ContextMenu);
 
                 tab1.Content = searchLogTab1;
                 _tabItems.Insert(_tabItems.Count - 1, tab1);

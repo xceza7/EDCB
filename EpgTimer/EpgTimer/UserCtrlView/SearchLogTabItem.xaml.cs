@@ -104,9 +104,10 @@ namespace EpgTimer.UserCtrlView
 
         /// <summary>
         /// 放送が終わって日数が過ぎた検索結果を削除するメニュー(手動で削除、自動で削除の切り替え)を追加する。
-        /// どちらも、このタブの、全ての検索ログが対象
+        /// どちらも、このタブの、全ての検索ログが対象。
+        /// 検索ログ一覧と、タブのタイトルの、右クリックメニューに追加する(SearchLogViewからも呼ぶ)
         /// </summary>
-        void addMenuItems_OldBroadcasted(ContextMenu menu0)
+        public void addMenuItems_OldBroadcasted(ContextMenu menu0)
         {
             if (menu0 == null) { return; }
             //
