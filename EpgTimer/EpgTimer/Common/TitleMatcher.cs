@@ -19,6 +19,8 @@ namespace EpgTimer.Common
         public int? Episode;
         /// <summary>前編・後編などの区別（前・上=1、中=2、後・下=3）。タイトルに無ければnull</summary>
         public int? Part;
+        /// <summary>「(1993)」のように書かれた製作年。タイトルに無ければnull</summary>
+        public int? Year;
         /// <summary>シリーズ名に、空白で区切られた単独の「選」が書かれていた（Seriesからは除いてある）</summary>
         public bool HasDecoration;
         /// <summary>番組名のあとに書かれた、その回の見出し「【…】」があった（Subtitleに含めてある）</summary>
@@ -55,6 +57,12 @@ namespace EpgTimer.Common
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         // 見出しとみなす【…】の中身の最小の長さ（[新]【字】【新番組】などの付加情報を見出しにしない）
         const int MinHeadlineLength = 4;
+        // (字幕版) (吹替版) のような、同じ作品の版の違いを表す括弧書き
+        static readonly Regex rgxVersionParen = new Regex(@"\((?:日本語)?(?:字幕|吹き?替え?)版?\)", RegexOptions.Compiled);
+        // 「◆特集：クリスマス映画◆」のように、番組名のあとに付く特集の名前。副題ではないので除く
+        static readonly Regex rgxFeature = new Regex(@"◆[^◆]*(?:特集|大集合)[^◆]*◆", RegexOptions.Compiled);
+        // 「(1990)」のような製作年。同じ題名の別の作品（リメイクなど）を見分ける
+        static readonly Regex rgxYear = new Regex(@"\(\s*((?:19|20)[0-9]{2})年?版?\s*\)", RegexOptions.Compiled);
         // (新) (再) など、1語だけの付加情報。(3)のような数字は話数なので除かない
         static readonly Regex rgxMarkerParen = new Regex(@"\((?:新|終|再|字|デ|解|二|多|初|生|無|手|双|映|吹)\)", RegexOptions.Compiled);
 
@@ -142,6 +150,15 @@ namespace EpgTimer.Common
 
             s1 = rgxMarkerBracket.Replace(s1, " ");
             s1 = rgxMarkerParen.Replace(s1, " ");
+            s1 = rgxVersionParen.Replace(s1, " ");
+            s1 = rgxFeature.Replace(s1, " ");
+
+            Match yearMatch1 = rgxYear.Match(s1);
+            if (yearMatch1.Success)
+            {
+                key1.Year = int.Parse(yearMatch1.Groups[1].Value, CultureInfo.InvariantCulture);
+                s1 = rgxYear.Replace(s1, " ");
+            }
 
             // 話数。最初に見つかったものを話数とし、同じ話数を別の書き方でも書いている場合
             // （「＃４ 「第四話」」など）は、どちらもシリーズ名に残さない
@@ -210,6 +227,13 @@ namespace EpgTimer.Common
             // 前編と後編のように、どちらにも書かれていて違えば別の回（片方にしか無ければ判断しない）
             if (query0.Part != null && recorded0.Part != null && query0.Part != recorded0.Part) { return false; }
 
+            // 製作年が両方に書かれていて違えば、同じ題名の別の作品（片方にしか無ければ判断しない）
+            if (query0.Year != null && recorded0.Year != null && query0.Year != recorded0.Year) { return false; }
+
+            // 連続ものは、年がシーズンの区別（「ドクター○（2021） #1」）。検索側の年が録画済みの側に無い時は、
+            // 別のシーズンの同じ話数かもしれないので、同じ回としない
+            if (query0.Year != null && recorded0.Year == null && query0.Episode != null) { return false; }
+
             // 片方は副題が「」で囲まれ、もう片方は区切り無しで続けて書かれている場合
             // （例: 「番組名「題名」」と「番組名選 題名」）
             if (isSubtitleWrittenWithoutDelimiter(query0, recorded0) || isSubtitleWrittenWithoutDelimiter(recorded0, query0))
@@ -260,7 +284,9 @@ namespace EpgTimer.Common
                 foreach (string token1 in query0.SeriesTokens)
                 {
                     string token2 = recorded0.HasDecoration ? token1.Replace(DecorationToken, string.Empty) : token1;
-                    if (recordedSeries1.IndexOf(token2, StringComparison.Ordinal) < 0)
+                    // 「E.T.」(et) のような短い英数字の語は、別の語の一部（secret）に偶然含まれるので、語ごと一致を求める
+                    if (recordedSeries1.IndexOf(token2, StringComparison.Ordinal) < 0
+                        || (isShortLatin(token2) && !recorded0.SeriesTokens.Contains(token2)))
                     {
                         isAllContained1 = false;
                         break;
@@ -279,6 +305,16 @@ namespace EpgTimer.Common
                 if (MinSeriesLength <= shorter1.Length && 0 <= longer1.IndexOf(shorter1, StringComparison.Ordinal)) { return true; }
             }
             return false;
+        }
+
+        static bool isShortLatin(string token0)
+        {
+            if (MinSeriesLength <= token0.Length) { return false; }
+            foreach (char c1 in token0)
+            {
+                if ('\u007F' < c1) { return false; }
+            }
+            return true;
         }
 
         /// <summary>

@@ -185,67 +185,16 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        // 録画ログのSQL検索で見つからなかったもの
-                        List<SearchLogResultItem> notFoundItems1 = new List<SearchLogResultItem>();
+                        // 表記ゆれ(全角半角・[新]などの記号・話数や副題の書き方)を吸収して、録画ログのタイトルと照合する。
+                        // 録画ログのSQL検索(語を含むかどうか)は使わない。番組名の一部の語を含むだけの、
+                        // 別の番組の録画を「録画済み」としてしまうため。
+                        // 録画ログの全件を読むので、対象がある時だけ1回読む。
+                        List<TitleIndexEntry> titleIndex1 = null;
                         foreach (var item1 in searchLogResults0)
                         {
                             if (item1.confirmed) { continue; }
                             if (item1.recodeStatus != RecLogItem.RecodeStatuses.NONE) { continue; }
                             //
-                            // 番組名のあとに【見出し】があるタイトルは、見出しが回ごとに違う。録画ログのSQL検索は
-                            // 【…】を取り除いて番組名だけで探すので、過去の別の回を「録画済み」と誤判定してしまう。
-                            // 見出しまで照合するTitleMatcherだけで判定する
-                            if (item1.tvProgramTitle != null && 0 <= item1.tvProgramTitle.IndexOf('【')
-                                && TitleMatcher.Parse(item1.tvProgramTitle).HasHeadline)
-                            {
-                                notFoundItems1.Add(item1);
-                                continue;
-                            }
-                            //
-                            string tvProgramTitle1 = RecLogWindow.trimKeyword(item1.tvProgramTitle);
-                            // 検索語が1つも残らない場合はSQLで検索しない。
-                            // 検索すると条件なしになり、録画ログ全体の最新1件を「録画済み」と誤判定してしまう。
-                            bool isSearchable1;
-                            if (Settings.Instance.RecLog_SearchMethod == RecLogView.searchMethods.Freetext)
-                            {
-                                isSearchable1 = !string.IsNullOrWhiteSpace(tvProgramTitle1);
-                            }
-                            else
-                            {
-                                isSearchable1 = (0 < DB_RecLog.getSearchWordList(tvProgramTitle1).Count);
-                            }
-                            if (isSearchable1)
-                            {
-                                List<RecLogItem> recLogItems1;
-                                switch (Settings.Instance.RecLog_SearchMethod)
-                                {
-                                    case RecLogView.searchMethods.LIKE:
-                                        recLogItems1 = _db_RecLog.search_Like(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
-                                        break;
-                                    case RecLogView.searchMethods.Contrains:
-                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo);
-                                        break;
-                                    case RecLogView.searchMethods.Freetext:
-                                        recLogItems1 = _db_RecLog.search_Fulltext(cmd1, tvProgramTitle1, RecLogItem.SearchLogTargets, DB_RecLog.searchColumns.title, 1, item1.epgEventInfoR.ContentInfo, true);
-                                        break;
-                                    default:
-                                        throw new NotSupportedException();
-                                }
-                                if (0 < recLogItems1.Count)
-                                {
-                                    item1.recodeStatus = recLogItems1[0].recodeStatus;
-                                    continue;
-                                }
-                            }
-                            notFoundItems1.Add(item1);
-                        }
-
-                        // 見つからなかったものを、表記ゆれ(全角半角・[新]などの記号・話数や副題の書き方)を
-                        // 吸収した上で、録画ログのタイトルと照合し直す。
-                        // 録画ログの全件を読むので、対象がある時だけ1回読む。
-                        List<TitleIndexEntry> titleIndex1 = null;
-                        foreach (var item1 in notFoundItems1)
-                        {
                             TitleKey key1 = TitleMatcher.Parse(item1.tvProgramTitle);
                             if (!key1.IsComparable) { continue; }
                             if (titleIndex1 == null)
