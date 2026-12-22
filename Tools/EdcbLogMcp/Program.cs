@@ -16,6 +16,7 @@ builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
     .WithTools<RecLogTools>()
-    .WithTools<SearchLogTools>();
+    .WithTools<SearchLogTools>()
+    .WithTools<RecordedCheckTools>();
 
 await builder.Build().RunAsync();

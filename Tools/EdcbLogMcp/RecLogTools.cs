@@ -37,12 +37,12 @@ namespace EdcbLogMcp
 
         public RecLogIndex(EdcbDb db) { _db = db; }
 
-        public async Task<List<RecEntry>> GetAsync(CancellationToken ct)
+        public async Task<List<RecEntry>> GetAsync(CancellationToken ct, bool reload = false)
         {
             await _lock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (_entries == null || Ttl < DateTime.UtcNow - _loadedAt)
+                if (reload || _entries == null || Ttl < DateTime.UtcNow - _loadedAt)
                 {
                     // コメント・録画ファイルのパスは読まない
                     _entries = await _db.QueryAsync(
@@ -95,8 +95,7 @@ namespace EdcbLogMcp
         [Description("録画済み判定の確認。番組名から、EpgTimerの「番組名を録画ログ検索」(TitleMatcherによる、表記ゆれを吸収した判定)が、" +
                      "録画ログのどの番組と「同じ番組」とみなすかを返す。判定が正しいかを人間やAIが点検するための道具で、何も書き込まない。" +
                      "matches=同じ番組とみなされたもの(新しい順)。similarButDifferent=番組名が近いのに別の回とみなされたもの(誤って別の回とされていないかの点検用)。" +
-                     "注意: EpgTimerは、この判定の前に、録画ログのSQL検索(トリムワードを除いた語)を行い、見つからなかったものだけをこの判定にかける。" +
-                     "ここで返すのは後者の判定。【見出し】のあるタイトルは、SQL検索を通らず、この判定だけで決まる。")]
+                     "検索ログの番組が録画済みかを調べる時は、ボタンと同じ対象を判定する search_log_check_recorded を使う。")]
         public async Task<string> RecLogCheck(
             [Description("確認する番組名(EPGの番組名そのまま。[新][字]などの記号も付けたままでよい)")] string title,
             [Description("番組のジャンル(大分類の番号の配列。0=ニュース・報道 1=スポーツ 2=情報・ワイドショー 3=ドラマ 4=音楽 5=バラエティ 6=映画 7=アニメ・特撮 8=ドキュメンタリー・教養 9=劇場・公演 10=趣味・教育 11=福祉 15=その他)。省略すると、ジャンルでは絞らない")] int[] genre = null,
@@ -168,7 +167,7 @@ namespace EdcbLogMcp
                     similarButDifferent = similar,
                     cancelledMatchesIgnored = cancelledMatchCount == 0 ? (int?)null : cancelledMatchCount,
                     sameSeriesRejectedByGenre = genreRejectedSameSeries == 0 ? (int?)null : genreRejectedSameSeries,
-                    scope = "TitleMatcher段階のみ(録画ログのSQL検索は含まない)。録画ログ " + index.Count + " 件を照合",
+                    scope = "録画ログ " + index.Count + " 件を照合",
                 });
             }
             catch (Exception ex)

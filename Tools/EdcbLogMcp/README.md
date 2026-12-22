@@ -18,6 +18,7 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 
 - 「検索ログの一覧を見せて」
 - 「確認すべき検索結果はある?」
+- 「検索ログの未確認の番組を、録画済みを除いて見せて」(EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をします。状態列は書き換えません)
 - 「検索ログ『○○』で、録画済みと表示されている番組の中に、別の回なのに録画済みとされているものがないか、点検して」
 - 「検索ログ『○○』で、録画済みの表示が無い番組のうち、本当は録画済みのものがないか、調べて」
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
@@ -154,6 +155,7 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | `Common.cs` | 録画ログの状態、ジャンル名、JSON の出力、番組を特定する値 |
 | `RecLogTools.cs` | 録画ログのツール(`rec_log_check` / `rec_log_search` / `rec_log_get`)と、録画ログの一覧の保持 |
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
+| `RecordedCheckTools.cs` | 録画済み判定のツール(`search_log_check_recorded`) |
 | `..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs` | 録画済み判定の本体。EpgTimer と**同じソース**を、ビルドに取り込む(`EdcbLogMcp.csproj` の `Compile Include` + `Link`) |
 
 net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け)、`Microsoft.Data.SqlClient` 6.1.8、`Microsoft.Extensions.Hosting` 10.0.16。
@@ -219,9 +221,24 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 返す値: `scope`、`total`、`offset`、`count`、`results`(`id` `status` `checked` `start` `title` `genre`)。放送日時の順(`ended` の時だけ、新しい方から)。既定では、放送が終わっていない番組だけ。
 
+### search_log_check_recorded
+
+EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をして、結果を返す。何も書き込まないので、状態列は変わらない。対象は、ボタンと同じく、未チェックで状態が `NONE` の番組。
+
+| 引数 | 内容 |
+|---|---|
+| `searchLogId` (必須) | 検索ログの ID |
+| `show` | `found`=状態が付くものだけ(既定)、`notFound`=記録なしのままのもの、`all`=全て |
+| `broadcast` | `search_log_list` と同じ(既定 `notEnded`) |
+| `limit` / `offset` | 1〜200(既定100) / 既定0 |
+
+返す値: `judged`(判定した件数)、`found`、`notFound`、`foundByStatus`、`results`(`id` `start` `title` `status` `recLog`(根拠の録画))。
+
+- 次の場合は、ボタンと結果が違うことがある: ジャンルの無い番組(`noGenre`。このツールでは一致しないが、EpgTimer で検索した直後のボタンは、ジャンルで絞らずに照合する)、EpgTimer が状態を変えて、まだ保存していない番組。
+
 ### 検索ログの対象
 
-検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。放送が終わった番組の検索結果は、既定では EpgTimer が残します。EpgTimer の検索ログの右クリックメニュー(検索ログ一覧、またはタブのタイトル)で、タブごとに「自動で削除」を有効にした時、または「削除…」を実行した時だけ、そのタブの、放送が終わって30日が過ぎたものが削除されるので、その場合、そのタブで読めるのは直近30日ほどです。
+検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` `search_log_check_recorded` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。放送が終わった番組の検索結果は、既定では EpgTimer が残します。EpgTimer の検索ログの右クリックメニュー(検索ログ一覧、またはタブのタイトル)で、タブごとに「自動で削除」を有効にした時、または「削除…」を実行した時だけ、そのタブの、放送が終わって30日が過ぎたものが削除されるので、その場合、そのタブで読めるのは直近30日ほどです。
 
 「放送が終わった」は、EpgTimer の `isBroadcasted` と同じく、**開始時刻 + 長さが、現在より前**。開始時刻が未定の番組は、まだ放送されていないので、含める。長さが未定の番組は、5分として扱う(EpgTimer の `PgDurationSecond` と同じ)。現在時刻は、MCP サーバーを動かしている PC の時計。
 
@@ -254,7 +271,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 ## 録画済み判定(rec_log_check)の仕様
 
 - 判定の本体は、EpgTimer と同じ `TitleMatcher.cs`。EpgTimer(.NET Framework)と、このプログラム(.NET 10)で、実際の録画ログの番組名による、分解結果と判定結果が同じことを、確認してある。
-- EpgTimer の「番組名を録画ログ検索」は、**先に、録画ログの SQL 検索(トリムワードを除いた語)を行い、見つからなかったものだけを、TitleMatcher にかける**。【見出し】のあるタイトルは、SQL 検索を通らず、TitleMatcher だけで決まる。`rec_log_check` が返すのは、**TitleMatcher の段階だけ**(`scope` にも、そう書く)。
+- EpgTimer の「番組名を録画ログ検索」も、TitleMatcher だけで判定する(録画ログの SQL 検索は使わない)。
 - 録画ログの一覧(状態・放送日時・番組名・ジャンル)は、最初に1回だけ読み、60秒間、保持する。
 - 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。**
 - `Common.cs` の `RecStatus` の値は、EpgTimer の `RecLogItem.RecodeStatuses` と同じ(DB にそのまま保存されている値)。

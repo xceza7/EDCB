@@ -26,12 +26,12 @@ namespace EdcbLogMcp
         /// 放送が終わっていない番組(@now は呼び出し側で渡す)。EpgTimerの isBroadcasted と同じく、開始+長さが現在より前なら終了。
         /// 開始時刻が未定(StartTimeFlag=0)のものは、まだ放送されていないので含める。長さが未定なら5分として扱う(EpgTimerの PgDurationSecond と同じ)。
         /// </summary>
-        const string NotYetEnded =
+        internal const string NotYetEnded =
             "(eei.StartTimeFlag = 0 OR DATEADD(SECOND, " +
             "CASE WHEN eei.DurationFlag = 0 THEN 300 WHEN eei.durationSec > 2000000000 THEN 2000000000 ELSE eei.durationSec END, " +
             "eei.start_time) >= @now)";
 
-        static SqlParameter NowParameter()
+        internal static SqlParameter NowParameter()
         {
             return new SqlParameter("@now", SqlDbType.DateTime) { Value = DateTime.Now };
         }
@@ -41,7 +41,7 @@ namespace EdcbLogMcp
             "ended=放送が終わった番組だけ(「放送終了分」「過去分」「放送済み」について尋ねられた時)、all=全て";
 
         /// <summary>broadcast 引数を解釈する。SQL の絞り込み(無ければ null)と、返す scope の文を返す。不正なら error。</summary>
-        static void ParseBroadcast(string broadcast, out string sqlFilter, out string scope, out string error)
+        internal static void ParseBroadcast(string broadcast, out string sqlFilter, out string scope, out string error)
         {
             sqlFilter = null; scope = null; error = null;
             switch ((broadcast ?? "").Trim().ToLowerInvariant())
