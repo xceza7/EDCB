@@ -1,0 +1,160 @@
+using EpgTimer;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Xml.Linq;
+
+namespace EdcbLogMcp
+{
+    /// <summary>
+    /// EpgTimerSrv への接続(CtrlCmd)。通信の本体は EpgTimer と同じ CtrlCmd.cs。
+    ///
+    /// 接続先は EpgTimer と同じ:
+    ///  ・EpgTimer.exe.xml と同じフォルダに EpgTimerSrv.exe があれば、このPCのサーバー(名前付きパイプ)
+    ///  ・無ければ、EpgTimer.exe.xml の NWServerIP / NWServerPort(TCP)
+    /// </summary>
+    public sealed class SrvConnection
+    {
+        /// <summary>接続して CtrlCmdUtil を返す。接続先が決められない時は例外。</summary>
+        public CtrlCmdUtil Create()
+        {
+            string xmlPath = Environment.GetEnvironmentVariable("EDCB_EPGTIMER_XML");
+            if (string.IsNullOrWhiteSpace(xmlPath))
+            {
+                throw new InvalidOperationException("予約には、環境変数 EDCB_EPGTIMER_XML(EpgTimer.exe.xml のパス)が必要です。");
+            }
+
+            var cmd = new CtrlCmdUtil();
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(xmlPath)), "EpgTimerSrv.exe")))
+            {
+                return cmd;
+            }
+
+            XDocument doc = XDocument.Load(xmlPath);
+            string host = doc.Descendants("NWServerIP").Select(e => e.Value).FirstOrDefault();
+            string portText = doc.Descendants("NWServerPort").Select(e => e.Value).FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(host) || !uint.TryParse(portText, out uint port))
+            {
+                throw new InvalidOperationException("EpgTimer.exe.xml に、EpgTimerSrv の接続先(NWServerIP / NWServerPort)がありません。");
+            }
+
+            // IPv4の名前解決を優先する(EpgTimerと同じ)
+            IPAddress address = Dns.GetHostAddresses(host)
+                .OrderBy(a => a.AddressFamily != AddressFamily.InterNetwork).First();
+            cmd.SetSendMode(true);
+            cmd.SetNWSetting(address, port);
+            return cmd;
+        }
+
+        /// <summary>サーバーの EpgTimerSrv.ini から、録画プリセットを読む(EpgTimer の RecPresetItem と同じ内容)</summary>
+        public static Dictionary<int, (string Name, RecSettingData Data)> LoadRecPresets(CtrlCmdUtil cmd)
+        {
+            var files = new List<FileData>();
+            ErrCode err = cmd.SendFileCopy2(new List<string> { "EpgTimerSrv.ini" }, ref files);
+            if (err != ErrCode.CMD_SUCCESS || files.Count == 0 || files[0].Data == null)
+            {
+                throw new InvalidOperationException("EpgTimerSrv から録画プリセット(EpgTimerSrv.ini)を読めませんでした: " + err);
+            }
+            var ini = ParseIni(Decode(files[0].Data));
+
+            string Get(string section, string key, string def)
+            {
+                return ini.TryGetValue(section, out var keys) && keys.TryGetValue(key, out string v) ? v : def;
+            }
+            int GetInt(string section, string key, int def)
+            {
+                return int.TryParse(Get(section, key, ""), out int v) ? v : def;
+            }
+            List<RecFileSetInfo> Folders(string section)
+            {
+                var list = new List<RecFileSetInfo>();
+                int count = GetInt(section, "Count", 0);
+                for (int i = 0; i < count; i++)
+                {
+                    string folder = Get(section, i.ToString(), "").Trim(' ');
+                    if (folder != "\\") { folder = folder.TrimEnd('\\'); }
+                    if (folder.EndsWith(':')) { folder += "\\"; }
+                    list.Add(new RecFileSetInfo
+                    {
+                        RecFolder = folder,
+                        WritePlugIn = Get(section, "WritePlugIn" + i, "Write_Default.dll"),
+                        RecNamePlugIn = Get(section, "RecNamePlugIn" + i, ""),
+                    });
+                }
+                return list;
+            }
+
+            var ids = new List<int> { 0 };
+            foreach (string s in Get("SET", "PresetID", "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(s, out int id) && !ids.Contains(id)) { ids.Add(id); }
+            }
+
+            var presets = new Dictionary<int, (string, RecSettingData)>();
+            // 番号は、EpgTimer と同じく、並び順に 0 から振り直す
+            for (int n = 0; n < ids.Count; n++)
+            {
+                string suffix = ids[n] == 0 ? "" : ids[n].ToString();
+                string def = "REC_DEF" + suffix;
+                var data = new RecSettingData();
+                data.RecMode = (byte)GetInt(def, "RecMode", 1);
+                data.IsEnable = data.RecMode / 5 % 2 == 0;
+                if (!data.IsEnable) { data.RecMode = (byte)(GetInt(def, "NoRecMode", 1) % 5); }
+                data.Priority = (byte)GetInt(def, "Priority", 2);
+                data.TuijyuuFlag = (byte)GetInt(def, "TuijyuuFlag", 1);
+                data.ServiceMode = (uint)GetInt(def, "ServiceMode", 16);
+                data.PittariFlag = (byte)GetInt(def, "PittariFlag", 0);
+                data.UnPackBatFilePath(Get(def, "BatFilePath", ""));
+                data.RecFolderList = Folders("REC_DEF_FOLDER" + suffix);
+                data.PartialRecFolder = Folders("REC_DEF_FOLDER_1SEG" + suffix);
+                data.SuspendMode = (byte)GetInt(def, "SuspendMode", 0);
+                data.RebootFlag = (byte)GetInt(def, "RebootFlag", 0);
+                data.UseMargineFlag = (byte)GetInt(def, "UseMargineFlag", 0);
+                data.StartMargine = GetInt(def, "StartMargine", 5);
+                data.EndMargine = GetInt(def, "EndMargine", 2);
+                data.ContinueRecFlag = (byte)GetInt(def, "ContinueRec", 0);
+                data.PartialRecFlag = (byte)GetInt(def, "PartialRec", 0);
+                data.TunerID = (uint)GetInt(def, "TunerID", 0);
+                presets[n] = (Get(def, "SetName", n == 0 ? "デフォルト" : ""), data);
+            }
+            return presets;
+        }
+
+        static string Decode(byte[] bytes)
+        {
+            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) { return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2); }
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) { return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3); }
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(932).GetString(bytes);
+        }
+
+        static Dictionary<string, Dictionary<string, string>> ParseIni(string text)
+        {
+            var ini = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> section = null;
+            foreach (string raw in text.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == ';') { continue; }
+                if (line[0] == '[' && line[^1] == ']')
+                {
+                    string name = line[1..^1];
+                    if (!ini.TryGetValue(name, out section)) { ini[name] = section = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
+                    continue;
+                }
+                int eq = line.IndexOf('=');
+                if (section == null || eq <= 0) { continue; }
+                string key = line[..eq].Trim();
+                string value = line[(eq + 1)..].Trim();
+                // Windows の INI と同じく、値全体を囲む引用符は外し、同じキーは最初のものを使う
+                if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[^1] == value[0]) { value = value[1..^1]; }
+                section.TryAdd(key, value);
+            }
+            return ini;
+        }
+    }
+}

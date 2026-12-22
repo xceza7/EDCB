@@ -12,7 +12,8 @@ using System.Threading.Tasks;
 namespace EdcbLogMcp
 {
     /// <summary>
-    /// 「検索ログ」の「番組名を録画ログ検索」ボタンと同じ判定を、書き込まずに行う。
+    /// 「検索ログ」の「番組名を録画ログ検索」ボタンと同じ判定を行う(状態列は書き換えない)。
+    /// その判定などを使って、確認の要らない番組を「チェック済み」にすることもできる。
     /// 手順は EpgTimer の DB_SearchLog.searchTitleByRecLog と同じ: 録画ログの番組名と、
     /// 表記ゆれを吸収した照合(TitleMatcher)をする。
     /// </summary>
@@ -43,6 +44,134 @@ namespace EdcbLogMcp
             public int Status;
             public DateTime Start;
             public string Title;
+        }
+
+        /// <summary>各番組と「同じ番組」が録画ログにあるかを調べる。あった番組だけを返す(キーは検索結果のID)。</summary>
+        async Task<Dictionary<long, Found>> JudgeAsync(IEnumerable<Target> targets, CancellationToken ct)
+        {
+            var found = new Dictionary<long, Found>();
+            List<RecEntry> index = null;
+            foreach (Target target in targets)
+            {
+                TitleKey key = TitleMatcher.Parse(target.Title);
+                if (!key.IsComparable) { continue; }
+                if (index == null) { index = await _index.GetAsync(ct, reload: true).ConfigureAwait(false); }
+                // EpgTimer の TitleMatcher.FindSame と同じ条件(TitleIndex.cs)
+                RecEntry e = index.FirstOrDefault(x =>
+                    (x.Status & (int)Status.SearchLogTargets) != 0 &&
+                    Genre.IsMatch(target.Genre, x.Genre) &&
+                    TitleMatcher.IsSame(key, x.Key));
+                if (e != null)
+                {
+                    found[target.Id] = new Found { RecLogId = e.Id, Status = e.Status, Start = e.Start, Title = e.Title };
+                }
+            }
+            return found;
+        }
+
+        const string DefaultMarkStatuses = "予約済み,録画完了,視聴済み,無効登録";
+
+        sealed class Candidate
+        {
+            public Target Target;
+            public long SearchLogId;
+            public string SearchLogName;
+            public int Status;
+        }
+
+        [McpServerTool(Name = "search_log_mark_checked", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+        [Description("検索ログの検索結果を「チェック済み」にする(データベースに書き込む。変えるのはチェックだけで、状態列は変えない)。" +
+                     "「録画済みや予約済みはチェック済みにして」のように、利用者が頼んだ時だけ使う。" +
+                     "ids を省略すると、放送が終わっていない未チェックの番組のうち、状態が statuses のもの" +
+                     "(状態が NONE でも、録画ログ照合で statuses の状態の同じ番組が見つかるものを含む)が対象。" +
+                     "apply=false(既定)は、対象を返すだけで書き込まない。利用者がチェックを頼んでいれば apply=true にする。" +
+                     "EpgTimer が開いている場合は、検索ログを読み直すよう、利用者に伝える。")]
+        public async Task<string> SearchLogMarkChecked(
+            [Description("true で実際にチェック済みにする。false(既定)は対象の確認だけ")] bool apply = false,
+            [Description("検索ログのID。省略すると、全ての検索ログ")] long? searchLogId = null,
+            [Description("対象にする状態。省略時は「" + DefaultMarkStatuses + "」。録画異常・不明は、頼まれた時だけ加える")] string statuses = null,
+            [Description("この検索結果のIDだけを、状態に関係なくチェック済みにする(利用者が番組を指定した時)。指定すると searchLogId と statuses は使わない")] long[] ids = null,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                if (ids != null)
+                {
+                    long[] wanted = ids.Distinct().ToArray();
+                    if (!apply) { return Out.Json(new { applied = false, ids = wanted }); }
+                    List<long> done = await _db.MarkCheckedAsync(wanted, ct).ConfigureAwait(false);
+                    return Out.Json(new { applied = true, marked = done.Count, ids = done, notChanged = wanted.Except(done).ToArray() });
+                }
+
+                int? parsed = Status.ParseList(statuses ?? DefaultMarkStatuses, out string statusError);
+                if (statusError != null) { return Out.Error(statusError); }
+                int mask = parsed ?? Status.ParseList(DefaultMarkStatuses, out _).Value;
+
+                var parameters = new List<SqlParameter> { SearchLogTools.NowParameter() };
+                string logFilter = string.Empty;
+                if (searchLogId.HasValue)
+                {
+                    logFilter = " AND slr.searchLogID = @logId";
+                    parameters.Add(new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId.Value });
+                }
+                List<Candidate> candidates = await _db.QueryAsync(
+                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, slr.searchLogID, sl.name, slr.recodeStatus " +
+                    "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID " +
+                    "INNER JOIN searchLog sl ON slr.searchLogID = sl.ID " +
+                    "WHERE slr.confirmed = 0 AND " + SearchLogTools.NotYetEnded + logFilter +
+                    " ORDER BY sl.listOrder, sl.ID, eei.start_time, slr.ID",
+                    r => new Candidate
+                    {
+                        Target = new Target
+                        {
+                            Id = Convert.ToInt64(r.GetValue(0)),
+                            Start = r.GetDateTime(1),
+                            Title = r.IsDBNull(2) ? string.Empty : r.GetString(2),
+                            Genre = Genre.ParseLevel1(r.GetValue(3)),
+                        },
+                        SearchLogId = Convert.ToInt64(r.GetValue(4)),
+                        SearchLogName = r.IsDBNull(5) ? null : r.GetString(5),
+                        Status = Convert.ToInt32(r.GetValue(6)),
+                    }, ct, parameters.ToArray()).ConfigureAwait(false);
+
+                Dictionary<long, Found> found = await JudgeAsync(candidates.Where(c => c.Status == 0).Select(c => c.Target), ct).ConfigureAwait(false);
+
+                var matched = new List<(Candidate c, int status, Found recLog)>();
+                foreach (Candidate c in candidates)
+                {
+                    found.TryGetValue(c.Target.Id, out Found f);
+                    int status = c.Status != 0 ? c.Status : (f?.Status ?? 0);
+                    if ((status & mask) != 0) { matched.Add((c, status, f)); }
+                }
+
+                List<long> changed = apply && matched.Count > 0
+                    ? await _db.MarkCheckedAsync(matched.Select(m => m.c.Target.Id).ToList(), ct).ConfigureAwait(false)
+                    : new List<long>();
+
+                return Out.Json(new
+                {
+                    applied = apply,
+                    scope = "放送が終わっていない未チェックの番組だけ",
+                    matched = matched.Count,
+                    marked = apply ? changed.Count : (int?)null,
+                    remainingUnchecked = candidates.Count - matched.Count,
+                    results = matched.Select(m => new
+                    {
+                        id = m.c.Target.Id,
+                        searchLogId = m.c.SearchLogId,
+                        searchLog = m.c.SearchLogName,
+                        start = Out.Time(m.c.Target.Start),
+                        title = m.c.Target.Title,
+                        status = Status.Name(m.status),
+                        // 録画ログ照合で状態が分かった番組は、根拠の録画を示す
+                        recLog = m.recLog == null ? null : new { id = m.recLog.RecLogId, start = Out.Time(m.recLog.Start), title = m.recLog.Title },
+                    }).ToList(),
+                });
+            }
+            catch (Exception ex)
+            {
+                return Out.Error(ex.Message);
+            }
         }
 
         [McpServerTool(Name = "search_log_check_recorded", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -88,23 +217,7 @@ namespace EdcbLogMcp
                     new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId },
                     SearchLogTools.NowParameter()).ConfigureAwait(false);
 
-                var found = new Dictionary<long, Found>();
-                List<RecEntry> index = null;
-                foreach (Target target in targets)
-                {
-                    TitleKey key = TitleMatcher.Parse(target.Title);
-                    if (!key.IsComparable) { continue; }
-                    if (index == null) { index = await _index.GetAsync(ct, reload: true).ConfigureAwait(false); }
-                    // EpgTimer の TitleMatcher.FindSame と同じ条件(TitleIndex.cs)
-                    RecEntry e = index.FirstOrDefault(x =>
-                        (x.Status & (int)Status.SearchLogTargets) != 0 &&
-                        Genre.IsMatch(target.Genre, x.Genre) &&
-                        TitleMatcher.IsSame(key, x.Key));
-                    if (e != null)
-                    {
-                        found[target.Id] = new Found { RecLogId = e.Id, Status = e.Status, Start = e.Start, Title = e.Title };
-                    }
-                }
+                Dictionary<long, Found> found = await JudgeAsync(targets, ct).ConfigureAwait(false);
 
                 var countsByStatus = new SortedDictionary<string, int>();
                 foreach (Found f in found.Values)

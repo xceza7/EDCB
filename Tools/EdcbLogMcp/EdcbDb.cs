@@ -10,10 +10,11 @@ using System.Xml.Linq;
 namespace EdcbLogMcp
 {
     /// <summary>
-    /// EDCBの録画ログ・検索ログ(SQL Server)への、読み取り専用の接続。
+    /// EDCBの録画ログ・検索ログ(SQL Server)への接続。読み取りが基本で、書き込みは「チェック済みにする」だけ。
     ///
     /// 守っていること
-    ///  ・発行するのは SELECT だけ。SELECT で始まらない文や、複数の文は、実行しない。
+    ///  ・QueryAsync で発行するのは SELECT だけ。SELECT で始まらない文や、複数の文は、実行しない。
+    ///  ・書き込みは MarkCheckedAsync の固定の文だけ(searchLogResult の confirmed を 1 にする)。
     ///  ・値は、全て SQL のパラメータで渡す(文字列の連結で値を埋め込まない)。
     ///  ・録画ログの「コメント」列(comment)と「録画ファイルのパス」列(recFilePath)は、どのSQLでも読まない。
     ///  ・ロックで EpgTimer の書き込みを待たせないよう、READ UNCOMMITTED で読む。
@@ -126,6 +127,50 @@ namespace EdcbLogMcp
                 }
             }
             return list;
+        }
+
+        /// <summary>
+        /// 検索ログの検索結果を「チェック済み」にする。このプログラムで、データベースに書き込むのは、これだけ。
+        /// </summary>
+        /// <returns>今回チェック済みにした検索結果のID(元からチェック済みのもの、存在しないものは含まない)</returns>
+        public async Task<List<long>> MarkCheckedAsync(IReadOnlyList<long> ids, CancellationToken ct)
+        {
+            if (_configError != null) { throw new InvalidOperationException(_configError); }
+
+            var changed = new List<long>();
+            var csb = new SqlConnectionStringBuilder(_connectionString) { ApplicationIntent = ApplicationIntent.ReadWrite };
+            using (var conn = new SqlConnection(csb.ConnectionString))
+            {
+                await conn.OpenAsync(ct).ConfigureAwait(false);
+                using (var tx = conn.BeginTransaction())
+                {
+                    // 件数が多くても、パラメータの上限を超えないように、分けて実行する
+                    foreach (long[] chunk in ids.Chunk(500))
+                    {
+                        using (var cmd = conn.CreateCommand())
+                        {
+                            cmd.Transaction = tx;
+                            cmd.CommandTimeout = 60;
+                            var names = chunk.Select((id, i) =>
+                            {
+                                cmd.Parameters.Add(new SqlParameter("@id" + i, System.Data.SqlDbType.BigInt) { Value = id });
+                                return "@id" + i;
+                            }).ToList();
+                            cmd.CommandText = "UPDATE searchLogResult SET confirmed = 1 OUTPUT inserted.ID " +
+                                              "WHERE confirmed = 0 AND ID IN (" + string.Join(",", names) + ")";
+                            using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+                            {
+                                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                                {
+                                    changed.Add(Convert.ToInt64(reader.GetValue(0)));
+                                }
+                            }
+                        }
+                    }
+                    tx.Commit();
+                }
+            }
+            return changed;
         }
 
         /// <summary>1つの値(件数など)を返すSELECT文を実行する</summary>

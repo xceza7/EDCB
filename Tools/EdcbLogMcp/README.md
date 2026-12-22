@@ -2,7 +2,7 @@
 
 EDCB の「録画ログ」「検索ログ」を、AI(Claude Code、Claude Desktop など)に**調べさせる**ための、追加のプログラムです。
 
-- **読み取り専用です。** 予約の追加・変更・削除など、EDCB の操作はできません。データベースにも書き込みません。
+- **書き込むのは、検索ログの「チェック済み」と、予約の追加だけです。** それ以外は読み取り専用で、予約の変更・削除など、ほかの EDCB の操作はできません。
 - **無くても困りません。** このプログラムが無くても、EDCB は今までどおり使えます。AI は、人間の操作の代わりではなく、上乗せです。
 - **ネットワークに公開しません。** AI を動かす PC の中だけで動きます。外出先からは、スマホの Claude アプリで、その PC の Claude Code を操作して使います(下の「スマホから使う」)。
 
@@ -21,6 +21,8 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 - 「検索ログの未確認の番組を、録画済みを除いて見せて」(EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をします。状態列は書き換えません)
 - 「検索ログ『○○』で、録画済みと表示されている番組の中に、別の回なのに録画済みとされているものがないか、点検して」
 - 「検索ログ『○○』で、録画済みの表示が無い番組のうち、本当は録画済みのものがないか、調べて」
+- 「検索ログの録画済みと予約済みは、チェック済みにして」(放送前の番組のうち、予約済み・録画完了・視聴済み・無効登録のものが対象。EpgTimer を開いている場合は、検索ログを読み直してください)
+- 「検索ログの『○○』の番組を予約して」(頼んだ番組だけを予約します。録画設定は、録画プリセット「デフォルト」。「無効で予約して」と頼むと、録画されない「無効」の予約にします。サーバーの番組表と番組名が違う番組、放送が終わった番組は、予約しません)
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
 
@@ -33,7 +35,7 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 外出先から調べたいときは、**Claude Code の Remote Control** を使います。スマホの Claude アプリから、家の PC で動いている Claude Code に頼めます。実際に動くのは PC の上で、スマホは会話の画面です。
 
 - PC から外向きの HTTPS で通信するだけで、外からの接続を受けるポートは開きません。EDCB や SQL Server を、インターネットに公開する必要はありません。
-- 遠隔にするのは Claude Code の Remote Control で、このプログラムではありません。このプログラムは、その Claude Code が、録画ログ・検索ログを、読み取り専用で読めるようにします。
+- 遠隔にするのは Claude Code の Remote Control で、このプログラムではありません。このプログラムは、その Claude Code が、録画ログ・検索ログを読み、検索ログの「チェック済み」を付け、予約を追加できるようにします。
 
 **手順**
 
@@ -47,7 +49,7 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 - PC を起動したままにして、`claude` を動かし続けます。閉じると、つながらなくなります。
 - Claude の有料プランで、claude.ai にログインします。API キーでは、使えません(<https://code.claude.com/docs/en/remote-control>)。
 - `edcb-log` は、登録したフォルダでだけ使えます。Remote Control は、登録したフォルダで起動します(「準備」の手順2)。
-- ツールは全て読み取り専用です。実行の確認を出さないようにするには、`permissions.allow` に `mcp__edcb-log` を加えます。
+- `search_log_mark_checked` と `search_log_reserve` 以外のツールは、読み取り専用です。実行の確認を出さないようにするには、`permissions.allow` に `mcp__edcb-log` を加えます(チェックを付けるツールと、予約するツールも、確認なしで実行されるようになります)。
 
 **Claude Desktop の「Code」タブで使う場合**
 
@@ -151,11 +153,14 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | ファイル | 役割 |
 |---|---|
 | `Program.cs` | 起動。MCP サーバーとツールの登録 |
-| `EdcbDb.cs` | SQL Server への読み取り専用の接続。接続先の決定 |
+| `EdcbDb.cs` | SQL Server への接続(SELECT と、チェック済みにする固定の UPDATE)。接続先の決定 |
 | `Common.cs` | 録画ログの状態、ジャンル名、JSON の出力、番組を特定する値 |
 | `RecLogTools.cs` | 録画ログのツール(`rec_log_check` / `rec_log_search` / `rec_log_get`)と、録画ログの一覧の保持 |
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
-| `RecordedCheckTools.cs` | 録画済み判定のツール(`search_log_check_recorded`) |
+| `RecordedCheckTools.cs` | 録画済み判定とチェックのツール(`search_log_check_recorded` / `search_log_mark_checked`) |
+| `ReserveTools.cs` | 予約の追加(`search_log_reserve`) |
+| `SrvConnection.cs` | EpgTimerSrv への接続と、録画プリセットの読み込み |
+| `..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs` ほか | EpgTimerSrv との通信。`CtrlCmdDef.cs` `DefineEnum.cs` `CopyObj.cs` と共に、EpgTimer と**同じソース**を取り込む。足りない定義は `CtrlCmdDefStub.cs` |
 | `..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs` | 録画済み判定の本体。EpgTimer と**同じソース**を、ビルドに取り込む(`EdcbLogMcp.csproj` の `Compile Include` + `Link`) |
 
 net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け)、`Microsoft.Data.SqlClient` 6.1.8、`Microsoft.Extensions.Hosting` 10.0.16。
@@ -164,7 +169,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 ## ツール
 
-全て `readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`、`openWorldHint=false`。結果は、JSON の文字列(日本語はエスケープしない)で返す。失敗は `{"error": "…"}`。
+`search_log_mark_checked` と `search_log_reserve`(`readOnlyHint=false`)以外は `readOnlyHint=true`。全て `destructiveHint=false`、`idempotentHint=true`、`openWorldHint=false`。結果は、JSON の文字列(日本語はエスケープしない)で返す。失敗は `{"error": "…"}`。
 
 状態の名前: `予約済み` `録画完了` `視聴済み` `録画異常` `無効登録` `不明` `放送中止`、記録なしは `NONE`。状態の引数は、「録画完了,視聴済み」のように、名前(または数値)を `,` `、` 空白 `|` で区切る。
 
@@ -236,6 +241,34 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 
 - 次の場合は、ボタンと結果が違うことがある: ジャンルの無い番組(`noGenre`。このツールでは一致しないが、EpgTimer で検索した直後のボタンは、ジャンルで絞らずに照合する)、EpgTimer が状態を変えて、まだ保存していない番組。
 
+### search_log_mark_checked
+
+検索ログの検索結果をチェック済み(`confirmed`)にする。状態列は変えない。
+
+| 引数 | 内容 |
+|---|---|
+| `apply` | `true` で書き込む。既定 `false` は対象を返すだけ |
+| `searchLogId` | 検索ログの ID。省略すると全て |
+| `statuses` | 対象にする状態。既定は「予約済み,録画完了,視聴済み,無効登録」 |
+| `ids` | 検索結果の ID を指定してチェックする(状態・放送日時に関係なく)。指定すると、上の2つは使わない |
+
+`ids` を省略した時の対象は、放送が終わっていない未チェックの番組のうち、状態が `statuses` のもの。状態が `NONE` の番組は、`search_log_check_recorded` と同じ照合で見つかった録画の状態で判断する。返す値: `applied`、`matched`、`marked`、`remainingUnchecked`、`results`。
+
+### search_log_reserve
+
+検索結果の番組を EpgTimerSrv に予約する。予約の変更・削除はしない。
+
+| 引数 | 内容 |
+|---|---|
+| `resultId` (必須) | 検索結果の ID |
+| `apply` | `true` で予約する。既定 `false` は内容を返すだけ |
+| `presetId` | 録画プリセットの番号(既定0) |
+| `disabled` | `true` で「無効」の予約にする(録画されない。既定 `false`) |
+
+サーバーの現在の番組情報と照合し、番組が無い、番組名が違う(`[字]` などの記号と空白は無視)、開始時刻が未定、放送が終わっている場合は、予約しない。同じ番組の予約があれば、追加しない。返す値: `reserved`、`program`、`preset`、`presets`(確認の時)、`reserve`、`alreadyReserved`、`warning`(予約が無効、チューナー不足)。
+
+接続先: `EpgTimer.exe.xml` と同じフォルダに `EpgTimerSrv.exe` があれば、この PC のサーバー。無ければ、`NWServerIP` / `NWServerPort`。
+
 ### 検索ログの対象
 
 検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` `search_log_check_recorded` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。放送が終わった番組の検索結果は、既定では EpgTimer が残します。EpgTimer の検索ログの右クリックメニュー(検索ログ一覧、またはタブのタイトル)で、タブごとに「自動で削除」を有効にした時、または「削除…」を実行した時だけ、そのタブの、放送が終わって30日が過ぎたものが削除されるので、その場合、そのタブで読めるのは直近30日ほどです。
@@ -256,17 +289,19 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 | `EDCB_SQL_DATASOURCE` | 例外用。`EpgTimer.exe.xml` を読めない場合だけ、接続先を直接指定する(例: `MYPC`、`MYPC\SQLEXPRESS`)。指定すると、こちらが優先 |
 
 - データベース名は `EDCB` 固定(EpgTimer も固定で、設定項目は無い)。
-- Windows 認証。`TrustServerCertificate=True`、`Encrypt=Optional`、`ApplicationIntent=ReadOnly`、`ApplicationName=EdcbLogMcp`、接続の待ち時間 10 秒。
+- Windows 認証。`TrustServerCertificate=True`、`Encrypt=Optional`、`ApplicationIntent=ReadOnly`、`ApplicationName=EdcbLogMcp`、接続の待ち時間 10 秒(チェックの書き込みの時だけ `ApplicationIntent=ReadWrite`)。
 - 環境変数は、起動時に1回だけ読む。設定を変えたら、MCP サーバーを起動し直す(Claude Code を再起動する)。
 
 ## 安全性
 
-- 発行する SQL は SELECT だけ。`SELECT` で始まらない文、複数の文(`;`)、`SELECT … INTO` は、DB に接続する前に拒否する(`EdcbDb.QueryAsync`)。
+- EpgTimerSrv への変更は、`search_log_reserve` の予約の追加だけ。
+- データベースへの書き込みは、`EdcbDb.MarkCheckedAsync` の固定の UPDATE(`searchLogResult.confirmed` を 1 にする)だけ。ID は SQL のパラメータで渡し、1回の呼び出しを1つのトランザクションにする。
+- 読み取りの SQL は SELECT だけ。`SELECT` で始まらない文、複数の文(`;`)、`SELECT … INTO` は、DB に接続する前に拒否する(`EdcbDb.QueryAsync`)。
 - 値は、全て SQL のパラメータで渡す。連結するのは、固定の文と、整数だけの `IN (…)` のみ。`LIKE` の検索語は、`% _ [ \` をエスケープする。
 - 録画ログの `comment` 列と `recFilePath` 列は、どの SQL でも読まない。`SELECT *` も使わない。
 - `READ UNCOMMITTED` で読み、EpgTimer の書き込みを待たせない。
 - 1回に返す件数は、200件まで(`rec_log_check` の候補は50件まで)。説明文は、400文字まで。
-- SQL Server 側でも守るなら、読み取りだけを許したアカウント(`db_datareader`)で動かす。
+- SQL Server 側でも守るなら、読み取りだけを許したアカウント(`db_datareader`)で動かす(チェックを付けるには、`searchLogResult` の UPDATE 権限が要る)。
 
 ## 録画済み判定(rec_log_check)の仕様
 

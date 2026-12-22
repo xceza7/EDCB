@@ -12,11 +12,13 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 builder.Services.AddSingleton<EdcbDb>();
 builder.Services.AddSingleton<RecLogIndex>();
+builder.Services.AddSingleton<SrvConnection>();
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
     .WithTools<RecLogTools>()
     .WithTools<SearchLogTools>()
-    .WithTools<RecordedCheckTools>();
+    .WithTools<RecordedCheckTools>()
+    .WithTools<ReserveTools>();
 
 await builder.Build().RunAsync();
