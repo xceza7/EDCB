@@ -57,6 +57,8 @@ namespace EpgTimer.UserCtrlView
         bool _isReserveInfoReflected = false;
         /// <summary>DBへの保存中に、もう一度保存するよう頼まれた(保存が終わったら、もう一度保存する)</summary>
         bool _isUpdateResultDBPending = false;
+        /// <summary>隠した番組を選択から外している間は、1件外すごとに起きる選択の変更を処理しない</summary>
+        bool _isDeselecting = false;
         SearchLogItem _logItem_Drag = null;
         MenuItem _menuItem_Move2Tab = new MenuItem() { Header = "タブ間移動" };
         MenuItem _menuItem_Move2Tab_None = new MenuItem() { Header = "(なし)" };
@@ -251,8 +253,13 @@ namespace EpgTimer.UserCtrlView
         /// </summary>
         void reflectReserveStatusNow()
         {
+            reflectReserveStatusNow(_searchLogItems.ToList());
+        }
+
+        void reflectReserveStatusNow(List<SearchLogItem> logItems0)
+        {
             if (!CommonManager.Instance.DB.IsReserveInfoLoaded) { return; }
-            SearchLogResultItem.reflectReserveStatus(_searchLogItems.ToList(), CommonManager.Instance.DB.ReserveList.Values);
+            SearchLogResultItem.reflectReserveStatus(logItems0, CommonManager.Instance.DB.ReserveList.Values);
         }
 
         void updateResultDB()
@@ -276,6 +283,7 @@ namespace EpgTimer.UserCtrlView
             {
                 _searchErr = ErrCode.CMD_SUCCESS;
                 e.Result = db_SearchLog.getSearchResults(_searchLogItems, searchWithErrorRecorded, _bgw_UpdateSearchResults);
+                judgeRecorded(_searchLogItems.ToList());
             };
             _bgw_UpdateSearchResults.ProgressChanged += (object sender, ProgressChangedEventArgs e) =>
             {
@@ -288,6 +296,7 @@ namespace EpgTimer.UserCtrlView
                 _isEpgUpdated = (0 < failedItems1.Count);
                 listView_SearchLog.SelectedItems.Clear();
                 reflectReserveStatusNow();  // 状態は録画ログから作り直されるので、現在の予約を優先させる
+                reflectRecordedExcluded();  // 検索中に切り替えられていることがある
                 updateResultDB();
                 if (0 < failedItems1.Count)
                 {
@@ -739,11 +748,45 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
+        /// <summary>
+        /// 検索結果が録画済みかどうかを、番組名で録画ログと照合して、状態に反映する(メモリ上のみ)。検索の直後に呼ぶ
+        /// </summary>
+        void judgeRecorded(IEnumerable<SearchLogItem> logItems0)
+        {
+            db_SearchLog.searchTitleByRecLog(logItems0.SelectMany(x1 => x1.resultItems).ToList(), true);
+        }
+
+        /// <summary>
+        /// 「録画済みは除く」の設定(全てのタブで共通)を、このタブの表示に反映する
+        /// </summary>
+        void reflectRecordedExcluded()
+        {
+            checkBox_Result_ExcludeRecorded.IsChecked = Settings.Instance.RecLog_SearchLog_IsRecordedExcluded;
+            // 検索中は、検索結果が別のスレッドで入れ替えられているので数えない(検索が終わった時に、もう一度呼ばれる)
+            if (!_bgw_UpdateSearchResults.IsBusy)
+            {
+                foreach (var logItem1 in _searchLogItems)
+                {
+                    logItem1.setResult_NewProperty();
+                }
+            }
+            changeVisibility_Resutltems();
+        }
+
         void changeVisibility_Resutltems()
         {
+            int recordedCount1 = 0;
             foreach (var item1 in _searchLogResultItems)
             {
-                if (isShowConfirmedResult)
+                if (item1.isHiddenAsRecorded)
+                {
+                    item1.isVisible = false;
+                    if (isShowConfirmedResult || !item1.confirmed)
+                    {
+                        recordedCount1++;
+                    }
+                }
+                else if (isShowConfirmedResult)
                 {
                     item1.isVisible = true;
                 }
@@ -755,6 +798,48 @@ namespace EpgTimer.UserCtrlView
                         panel_Epg.Visibility = Visibility.Collapsed;
                     }
                 }
+            }
+            textBlock_Result_RecordedHidden.Text = (recordedCount1 == 0) ? null : "録画済み " + recordedCount1 + "件を非表示";
+            deselectHiddenAsRecorded();
+        }
+
+        /// <summary>
+        /// 録画済みとして隠した番組を、選択から外す(見えないまま、予約などの操作の対象にしない)
+        /// </summary>
+        void deselectHiddenAsRecorded()
+        {
+            List<SearchLogResultItem> items1 = listView_Result.SelectedItems.Cast<SearchLogResultItem>().Where(x1 => x1.isHiddenAsRecorded).ToList();
+            if (items1.Count == 0) { return; }
+            //
+            _isDeselecting = true;
+            try
+            {
+                foreach (var item1 in items1)
+                {
+                    listView_Result.SelectedItems.Remove(item1);
+                }
+            }
+            finally
+            {
+                _isDeselecting = false;
+            }
+            showSelectedEpg();
+        }
+
+        /// <summary>
+        /// 選択中の番組の番組情報を表示する
+        /// </summary>
+        void showSelectedEpg()
+        {
+            SearchLogResultItem resultItem1 = listView_Result.SelectedItem as SearchLogResultItem;
+            if (resultItem1 == null)
+            {
+                panel_Epg.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                panel_Epg.Visibility = Visibility.Visible;
+                richTextBox_Epg.Document = resultItem1.getFlowDocumentOfEpg();
             }
         }
 
@@ -781,6 +866,7 @@ namespace EpgTimer.UserCtrlView
                 list1.Add(item);
             }
             db_SearchLog.update_RecodeStatus(list1);
+            changeVisibility_Resutltems();
         }
 
         void search_AddNotWord(List<SearchLogItem> searchLogItems0)
@@ -799,6 +885,7 @@ namespace EpgTimer.UserCtrlView
                     searchLogResultItems1.Add(resultItem1);
                 }
             }
+            judgeRecorded(searchLogItems0);
             CommonManager.CmdErrMsgTypical(err1, "検索");   // 失敗した検索ログがあれば、1回だけ知らせる
             db_SearchLog.updateOrInsert(searchLogItems0);
             Dispatcher.BeginInvoke(new Action(() => {
@@ -997,6 +1084,7 @@ namespace EpgTimer.UserCtrlView
         void clear_searchLogResultItems()
         {
             _searchLogResultItems.Clear();
+            textBlock_Result_RecordedHidden.Text = null;
             listView_Result.clearSortDescriptions();
         }
 
@@ -1155,6 +1243,7 @@ namespace EpgTimer.UserCtrlView
             else
             {
                 reflectReserveStatusNow();  // DBの読み直しを待たず、すぐに表示へ反映する
+                reflectRecordedExcluded();  // 別のタブで切り替えられていることがある
                 System.Threading.Tasks.Task.Factory.StartNew(() =>
                 {
                     if (isUpdateView_Doing) { return; }
@@ -1309,6 +1398,7 @@ namespace EpgTimer.UserCtrlView
             if (_isSearchLogItemEdited)
             {
                 CommonManager.CmdErrMsgTypical(search(logItem_Edit1), "検索");
+                judgeRecorded(new List<SearchLogItem>() { logItem_Edit1 });
             }
 
             clearEditor();
@@ -1515,6 +1605,9 @@ namespace EpgTimer.UserCtrlView
             logItem_Edit.notWordItem_Replace(_notWordItems);
             CommonManager.CmdErrMsgTypical(search(logItem_Edit), "検索");
             db_SearchLog.update_RecodeStatus(logItem_Edit, false);
+            List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>() { logItem_Edit };
+            reflectReserveStatusNow(searchLogItems1);   // 状態は録画ログから作り直されるので、予約中の番組を録画済みと判定しないよう、先に合わせる
+            judgeRecorded(searchLogItems1);
             clear_searchLogResultItems();
             foreach (var resultItem1 in logItem_Edit.resultItems)
             {
@@ -1584,6 +1677,13 @@ namespace EpgTimer.UserCtrlView
         {
             menu_Result_ShowConfirmed.Header = "チェック済みアイテムを非表示(_V)";
             changeVisibility_Resutltems();
+        }
+
+        private void checkBox_Result_ExcludeRecorded_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.Instance.RecLog_SearchLog_IsRecordedExcluded = (checkBox_Result_ExcludeRecorded.IsChecked == true);
+            Settings.SaveToXmlFile();
+            reflectRecordedExcluded();
         }
 
         private void button_Result_Clear_Click(object sender, RoutedEventArgs e)
@@ -1724,11 +1824,13 @@ namespace EpgTimer.UserCtrlView
 
         private void checkBox_Result_Confirmed_Click(object sender, RoutedEventArgs e)
         {
-            foreach (var resultItem1 in _searchLogResultItems)
+            // 録画済みとして隠している番組は、見えないままチェックしない
+            List<SearchLogResultItem> resultItems1 = _searchLogResultItems.Where(x1 => !x1.isHiddenAsRecorded).ToList();
+            foreach (var resultItem1 in resultItems1)
             {
                 resultItem1.confirmed = (checkBox_Result_Confirmed.IsChecked == true);
             }
-            updateResultItem_ConfirmedProperty(_searchLogResultItems);
+            updateResultItem_ConfirmedProperty(resultItems1);
         }
 
         void resultItem_PreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -2012,22 +2114,17 @@ namespace EpgTimer.UserCtrlView
 
         private void listView_Result_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            SearchLogResultItem resultItem1 = listView_Result.SelectedItem as SearchLogResultItem;
-            if (resultItem1 == null)
-            {
-                panel_Epg.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                panel_Epg.Visibility = Visibility.Visible;
-                richTextBox_Epg.Document = resultItem1.getFlowDocumentOfEpg();
-            }
+            if (_isDeselecting) { return; }
+            //
+            showSelectedEpg();
+            deselectHiddenAsRecorded();     // 「全て選択」や範囲選択では、隠した番組も選択される
         }
 
         private void button_Result_SearchTitleByRecLog_Click(object sender, RoutedEventArgs e)
         {
             new BlackoutWindow(Window.GetWindow(this)).showWindow("録画ログ検索");
             db_SearchLog.searchTitleByRecLog(_searchLogResultItems);
+            changeVisibility_Resutltems();
         }
 
         private void button_Edit_NotWord_Click(object sender, RoutedEventArgs e)

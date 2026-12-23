@@ -268,9 +268,12 @@ namespace EpgTimer.DefineClass
             return true;
         }
 
+        /// <summary>
+        /// 未チェックの件数。「録画済みは除く」で隠す番組は数えない（開いても何も表示されない検索ログに、件数が出ないようにする）
+        /// </summary>
         public void setResult_NewProperty()
         {
-            result_New = resultItems.Count - resultItems.Where(x => x.confirmed).Count();
+            result_New = resultItems.Where(x => !x.confirmed && !x.isHiddenAsRecorded).Count();
         }
 
         #region - Property -
@@ -448,7 +451,7 @@ namespace EpgTimer.DefineClass
 
         private void ResultItem1_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == "confirmed")
+            if (e.PropertyName == "confirmed" || e.PropertyName == "status")
             {
                 setResult_NewProperty();
             }

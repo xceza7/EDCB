@@ -400,6 +400,8 @@
             <DockPanel x:Name="panel_SearchResult">
                 <DockPanel DockPanel.Dock="Top" Height="27">
                     <ToggleButton DockPanel.Dock="Left" x:Name="toggleButton_Result_ShowConfirmed" Width="150" Checked="toggleButton_Result_ShowConfirmed_Checked" Unchecked="toggleButton_Result_ShowConfirmed_Unchecked">チェック済みアイテムを表示</ToggleButton>
+                    <CheckBox DockPanel.Dock="Left" x:Name="checkBox_Result_ExcludeRecorded" Margin="8,0,4,0" VerticalAlignment="Center" Click="checkBox_Result_ExcludeRecorded_Click" ToolTip="録画完了・視聴済みの番組を隠す（削除はしない）">録画済みは除く</CheckBox>
+                    <TextBlock DockPanel.Dock="Left" x:Name="textBlock_Result_RecordedHidden" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="Firebrick"/>
                     <Button DockPanel.Dock="Left" x:Name="button_Result_SearchTitleByRecLog" Width="150" Click="button_Result_SearchTitleByRecLog_Click" VerticalAlignment="Stretch">番組名を録画ログ検索</Button>
                     <ToggleButton DockPanel.Dock="Left" x:Name="toggleButton_ServieEditMode" Width="150" Checked="toggleButton_ServieEditMode_Checked" Unchecked="toggleButton_ServieEditMode_Unchecked" Click="toggleButton_ServieEditor_Click" ToolTip="検索条件のサービスの編集だけをこのパネルでする">サービス編集のみ</ToggleButton>
                     <Button x:Name="button_Result_Clear" Width="150" Click="button_Result_Clear_Click" VerticalAlignment="Stretch">クリア</Button>

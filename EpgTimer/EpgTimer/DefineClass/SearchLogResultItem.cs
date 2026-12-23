@@ -550,6 +550,19 @@ namespace EpgTimer.DefineClass
         RecLogItem.RecodeStatuses _recodeStatus = RecLogItem.RecodeStatuses.NONE;
 
         /// <summary>
+        /// 「録画済みは除く」が有効で、録画済みなので隠すか。
+        /// 録画異常・不明(録り直しが必要かもしれない)と、予約済み・無効登録(まだ録画できていない)は、隠さない
+        /// </summary>
+        public bool isHiddenAsRecorded
+        {
+            get
+            {
+                return Settings.Instance.RecLog_SearchLog_IsRecordedExcluded
+                    && (recodeStatus == RecLogItem.RecodeStatuses.録画完了 || recodeStatus == RecLogItem.RecodeStatuses.視聴済み);
+            }
+        }
+
+        /// <summary>
         /// 検索ワードをハイライト
         /// </summary>
         public EpgSearchKeyInfo epgSearchKeyInfo { get; set; } = null;

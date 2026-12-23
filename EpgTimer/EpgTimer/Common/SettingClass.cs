@@ -819,6 +819,15 @@ namespace EpgTimer
         }
         bool _RecLog_SearchLog_IsEnabled = false;
         /// <summary>
+        /// 検索ログの検索結果で、録画済み(録画完了・視聴済み)の番組を隠すか。全てのタブで共通
+        /// </summary>
+        public bool RecLog_SearchLog_IsRecordedExcluded
+        {
+            get { return _RecLog_SearchLog_IsRecordedExcluded; }
+            set { _RecLog_SearchLog_IsRecordedExcluded = value; }
+        }
+        bool _RecLog_SearchLog_IsRecordedExcluded = true;
+        /// <summary>
         /// 検索ログを保存するたびに、放送が終わって30日が過ぎた検索結果を、自動で削除するタブのID。
         /// 既定は、どのタブも削除しない(記録として残す)。削除したいときは、検索ログのメニューから手動で削除できる。
         /// 設定ファイルへの保存用。読み書きは、RecLog_SearchLog_IsAutoDeleteBroadcasted() と

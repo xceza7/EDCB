@@ -176,7 +176,13 @@ namespace EpgTimer.Common
             _db_NotWord.insert(notWordItem0);
         }
 
-        public void searchTitleByRecLog(ICollection<SearchLogResultItem> searchLogResults0)
+        /// <summary>
+        /// 検索結果の番組と同じ番組が録画ログにあれば、その状態を検索結果の状態にする(メモリ上のみ)。
+        /// 対象は、チェックしていない、状態が無い番組だけ
+        /// </summary>
+        /// <param name="isReserveIgnored0">同じ番組名の別の放送の「予約済み」「無効登録」を、根拠にしない。
+        /// 検索のたびに自動で判定する時に使う（まだ録画できていないうえ、状態は予約に合わせて消されるため）</param>
+        public void searchTitleByRecLog(ICollection<SearchLogResultItem> searchLogResults0, bool isReserveIgnored0 = false)
         {
             try
             {
@@ -200,6 +206,11 @@ namespace EpgTimer.Common
                             if (titleIndex1 == null)
                             {
                                 titleIndex1 = _db_RecLog.loadTitleIndex(cmd1);
+                                if (isReserveIgnored0)
+                                {
+                                    titleIndex1.RemoveAll(x1 => x1.Status == RecLogItem.RecodeStatuses.予約済み
+                                        || x1.Status == RecLogItem.RecodeStatuses.無効登録);
+                                }
                             }
                             TitleIndexEntry entry1 = TitleMatcher.FindSame(key1, item1.epgEventInfoR.ContentInfo, titleIndex1);
                             if (entry1 != null)
