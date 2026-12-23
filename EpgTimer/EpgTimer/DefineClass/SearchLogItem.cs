@@ -17,8 +17,11 @@ namespace EpgTimer.DefineClass
     {
 
         static readonly Regex rgxMark = new Regex(@"～|＃| #|\[|\]\（|\）|\(|\)|＜|＞|【|】|「|」");
+        static readonly Regex rgxEndsWithWordChar = new Regex(@"\w$");
+        static readonly Regex rgxRegexMeta = new Regex(@"[\\*+?|{}\[\]()^$.]");
         Regex _regex_NotWordItem = null;
         Regex _regex_NotWordItem_TitleOnly = null;
+        List<LooseText> _looseWords_TitleOnly = new List<LooseText>();
         List<ContentKindInfo> _filter_contentKindInfo = new List<ContentKindInfo>();
         bool _isNotWordItemChanged = false;
         List<SearchLogNotWordItem> _notWordItems = new List<SearchLogNotWordItem>();
@@ -110,6 +113,10 @@ namespace EpgTimer.DefineClass
                 {
                     return true;
                 }
+                else if (matchLooseWords_TitleOnly(epg0.ShortInfo.event_name))
+                {
+                    return true;
+                }
                 else if (_regex_NotWordItem != null)
                 {
                     if (_regex_NotWordItem.IsMatch(epg0.ShortInfo.event_name) || _regex_NotWordItem.IsMatch(epg0.ShortInfo.text_char))
@@ -127,6 +134,18 @@ namespace EpgTimer.DefineClass
         }
 
         /// <summary>
+        /// 番組名だけを対象とするNotWordを、空白・記号・全角半角の違いを無視して比べる
+        /// （「経営者小巻亜矢」のNotWordを「経営者・小巻亜矢」に、「Season2」を「Ｓｅａｓｏｎ２」にマッチさせる）
+        /// </summary>
+        bool matchLooseWords_TitleOnly(string title0)
+        {
+            if (_looseWords_TitleOnly.Count == 0) { return false; }
+            //
+            LooseText title1 = new LooseText(title0);
+            return _looseWords_TitleOnly.Exists(x1 => title1.contains(x1));
+        }
+
+        /// <summary>
         /// NotWordItem内のスペースで句切られた単語はAND条件として扱う
         /// </summary>
         void createFilterTools()
@@ -134,6 +153,7 @@ namespace EpgTimer.DefineClass
             StringBuilder sb1 = new StringBuilder();
             StringBuilder sb_TitleOnly1 = new StringBuilder();
             _filter_contentKindInfo.Clear();
+            _looseWords_TitleOnly.Clear();
             foreach (var item1 in _notWordItems)
             {
                 if (item1.isFilteringByGanre)
@@ -151,6 +171,15 @@ namespace EpgTimer.DefineClass
                     {
                         sb2.Append("|");
                     }
+                    // 正規表現の記号を使っているものは、書かれたとおりにだけ比べる
+                    if (item1.isTitleOnly && (!item1.isRegex || !rgxRegexMeta.IsMatch(item1.word)))
+                    {
+                        LooseText looseWord1 = new LooseText(item1.word);
+                        if (!looseWord1.isEmpty && !looseWord1.isShortLatin)
+                        {
+                            _looseWords_TitleOnly.Add(looseWord1);
+                        }
+                    }
                     if (item1.isRegex)
                     {
                         sb2.Append("(" + item1.word + ")");
@@ -162,7 +191,9 @@ namespace EpgTimer.DefineClass
                         foreach (var w1 in Regex.Split(item1.word, "\\s+"))
                         {
                             sb3.Append("(?=.*" + Regex.Escape(w1));
-                            if (item1.isTitleOnly && !rgxMark.IsMatch(w1)) // 「」がある(tirmKeywordされていない)ものは対象外。(e.g.「丘みどり、わらふぢなるお、笑福亭松喬」)
+                            if (item1.isTitleOnly
+                                && !rgxMark.IsMatch(w1) // 「」がある(tirmKeywordされていない)ものは対象外。(e.g.「丘みどり、わらふぢなるお、笑福亭松喬」)
+                                && rgxEndsWithWordChar.IsMatch(w1)) // 記号で終わるものは対象外。記号と空白の間は単語境界にならず、マッチしなくなる。(e.g.「－医薬情報担当者－」)
                             {
                                 //
                                 // 番組タイトルだけを対象とする場合、シリーズもののナンバリングタイトルの数字部分を正確にマッチさせるため
@@ -494,6 +525,106 @@ namespace EpgTimer.DefineClass
         #region - Event Handler -
         #endregion
 
+    }
+
+    /// <summary>
+    /// 空白・記号・全角半角・大文字小文字の違いを無視して比べるための文字列
+    /// </summary>
+    class LooseText
+    {
+        // 🈑 のような囲み文字(U+1F200〜1F2FF)。NFKCで「字」などの普通の文字に変わってしまうので、先に除く
+        static readonly Regex rgxEnclosedMark = new Regex("\uD83C[\uDE00-\uDEFF]");
+
+        readonly string _text;
+        // _textの各文字が、元の文字列で語の先頭・末尾だったか（隣が空白・記号、または文字列の端）
+        readonly List<bool> _isHead = new List<bool>();
+        readonly List<bool> _isTail = new List<bool>();
+
+        #region - Constructor -
+        #endregion
+
+        public LooseText(string text0)
+        {
+            string s1 = rgxEnclosedMark.Replace(text0 ?? string.Empty, " ");
+            try
+            {
+                s1 = s1.Normalize(NormalizationForm.FormKC);
+            }
+            catch (ArgumentException)
+            {
+                // 不正なUnicodeの時は、そのまま続ける
+            }
+            s1 = s1.ToLowerInvariant();
+            //
+            StringBuilder sb1 = new StringBuilder(s1.Length);
+            for (int i1 = 0; i1 < s1.Length; i1++)
+            {
+                char c1 = s1[i1];
+                if (isWordChar(c1))
+                {
+                    bool isHead1 = (i1 == 0 || !isWordChar(s1[i1 - 1]));
+                    if (isHead1 && char.IsDigit(c1) && 0 < sb1.Length && char.IsDigit(sb1[sb1.Length - 1]))
+                    {
+                        // 数字どうしの区切りは無視しない（「1-7」を「17」と同じにしない）
+                        append(sb1, ' ', false, false);
+                    }
+                    append(sb1, c1, isHead1, i1 == s1.Length - 1 || !isWordChar(s1[i1 + 1]));
+                }
+                else if ((c1 == '#' || c1 == '♯') && i1 < s1.Length - 1 && char.IsDigit(s1[i1 + 1]))
+                {
+                    // 話数の「#」は無視しない（「相棒1」のNotWordに「相棒 #1」をマッチさせない）
+                    append(sb1, '#', true, true);
+                }
+            }
+            _text = sb1.ToString();
+        }
+
+        #region - Method -
+        #endregion
+
+        /// <summary>
+        /// word0が、語の途中からでも途中まででもなく含まれているか（「相棒」は「相棒17」に含まれない）
+        /// </summary>
+        public bool contains(LooseText word0)
+        {
+            if (word0.isEmpty) { return false; }
+            //
+            int i1 = _text.IndexOf(word0._text, StringComparison.Ordinal);
+            while (0 <= i1)
+            {
+                if (_isHead[i1] && _isTail[i1 + word0._text.Length - 1]) { return true; }
+                i1 = _text.IndexOf(word0._text, i1 + 1, StringComparison.Ordinal);
+            }
+            return false;
+        }
+
+        void append(StringBuilder sb0, char c0, bool isHead0, bool isTail0)
+        {
+            sb0.Append(c0);
+            _isHead.Add(isHead0);
+            _isTail.Add(isTail0);
+        }
+
+        static bool isWordChar(char c0)
+        {
+            return char.IsLetterOrDigit(c0) || char.IsNumber(c0) || char.IsSurrogate(c0);
+        }
+
+        #region - Property -
+        #endregion
+
+        public bool isEmpty
+        {
+            get { return (_text.Length == 0); }
+        }
+
+        /// <summary>
+        /// 3文字以下の英数字か。記号を除くと、別の語と偶然一致しやすい（「Ｅ．Ｔ．」と「ET-HS」）
+        /// </summary>
+        public bool isShortLatin
+        {
+            get { return _text.Length <= 3 && _text.All(x1 => x1 <= '\u007F'); }
+        }
     }
 
     public class SearchLogNotWordItem : IDBRecord
