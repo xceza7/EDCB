@@ -22,6 +22,10 @@ namespace EpgTimer.DefineClass
         Regex _regex_NotWordItem = null;
         Regex _regex_NotWordItem_TitleOnly = null;
         List<LooseText> _looseWords_TitleOnly = new List<LooseText>();
+        /// <summary>
+        /// 番組の説明も対象とするNotワード(正規表現を除く)。スペースで区切られた単語ごとに分けたもの
+        /// </summary>
+        readonly List<string[]> _words_TitleAndText = new List<string[]>();
         List<ContentKindInfo> _filter_contentKindInfo = new List<ContentKindInfo>();
         bool _isNotWordItemChanged = false;
         List<SearchLogNotWordItem> _notWordItems = new List<SearchLogNotWordItem>();
@@ -119,6 +123,11 @@ namespace EpgTimer.DefineClass
                 {
                     return true;
                 }
+                else if (matchWords_TitleAndText(epg0.ShortInfo.event_name) || matchWords_TitleAndText(epg0.ShortInfo.text_char)
+                    || (epg0.ExtInfo != null && matchWords_TitleAndText(epg0.ExtInfo.text_char)))
+                {
+                    return true;
+                }
                 else if (_regex_NotWordItem != null)
                 {
                     if (_regex_NotWordItem.IsMatch(epg0.ShortInfo.event_name) || _regex_NotWordItem.IsMatch(epg0.ShortInfo.text_char))
@@ -148,6 +157,18 @@ namespace EpgTimer.DefineClass
         }
 
         /// <summary>
+        /// 番組の説明も対象とするNotワードのどれかについて、その単語が全て含まれているか。
+        /// 説明は長く、Notワードが多いと正規表現では時間がかかる(300件で、1番組に約1秒)ので、文字列のまま探す
+        /// </summary>
+        bool matchWords_TitleAndText(string text0)
+        {
+            if (string.IsNullOrEmpty(text0)) { return false; }
+            //
+            return _words_TitleAndText.Exists(
+                words1 => words1.All(x1 => 0 <= text0.IndexOf(x1, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>
         /// NotWordItem内のスペースで句切られた単語はAND条件として扱う
         /// </summary>
         void createFilterTools()
@@ -156,13 +177,22 @@ namespace EpgTimer.DefineClass
             StringBuilder sb_TitleOnly1 = new StringBuilder();
             _filter_contentKindInfo.Clear();
             _looseWords_TitleOnly.Clear();
+            _words_TitleAndText.Clear();
             foreach (var item1 in _notWordItems)
             {
                 if (item1.isFilteringByGanre)
                 {
                     _filter_contentKindInfo.Add(item1.contentKindInfo);
                 }
-                else if (!string.IsNullOrWhiteSpace(item1.word))    // 空のNotワードは、全ての番組に一致してしまう
+                else if (string.IsNullOrWhiteSpace(item1.word))     // 空のNotワードは、全ての番組に一致してしまう
+                {
+                    continue;
+                }
+                else if (!item1.isTitleOnly && !item1.isRegex)
+                {
+                    _words_TitleAndText.Add(Regex.Split(item1.word.Trim(), "\\s+"));
+                }
+                else
                 {
                     StringBuilder sb2 = sb1;
                     if (item1.isTitleOnly)

@@ -1046,7 +1046,7 @@ namespace EpgTimer.UserCtrlView
             else
             {
                 SearchLogItem logItem1 = _searchLogItems.Where(x1 => x1.ID == resultItem0.searchLogItemID).First();
-                if (logItem1.addNotWord(out notWordItem1, notWord0, true))
+                if (logItem1.addNotWord(out notWordItem1, notWord0, isTitleOnly0))
                 {
                     addLog("「" + logItem1.name + "」にNotWord「" + notWordItem1.word + "」を追加");
                     if (!searchLogItems0.Contains(logItem1))
