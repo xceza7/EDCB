@@ -96,12 +96,9 @@ namespace EpgTimer.DefineClass
                 {
                     foreach (var item2 in epg0.ContentInfo.nibbleList)
                     {
-                        if (item1.Data.Nibble1 == item2.content_nibble_level_1)
+                        if (item1.Data.Key == (item1.Data.IsCategory ? item2.CategoryKey : item2.Key))
                         {
-                            if (item1.Data.Nibble2 == 255 || item1.Data.Nibble2 == item2.content_nibble_level_2)
-                            {
-                                return true;
-                            }
+                            return true;
                         }
                     }
                 }

@@ -105,7 +105,7 @@ namespace EpgTimer.Common
             {
                 dict0.Add(
                     COLUMN_contentKindInfo,
-                    "0x" + item0.contentKindInfo.Data.Nibble1.ToString("X2") + item0.contentKindInfo.Data.Nibble2.ToString("X2"));
+                    "0x" + item0.contentKindInfo.Data.Key.ToString("X8"));  // CS用のジャンル(0x0E01～)は、4バイト全てが必要
             }
         }
 
@@ -133,19 +133,20 @@ namespace EpgTimer.Common
             }
             else
             {
-                byte[] bytes1 = (byte[])o1;
-                byte nibble_level_1 = bytes1[0];
-                byte nibble_level_2 = bytes1[1];
-                foreach (var item in CommonManager.ContentKindList)
-                {
-                    if (item.Data.Nibble1 == nibble_level_1 && item.Data.Nibble2 == nibble_level_2)
-                    {
-                        return item;
-                    }
-                }
-
-                return null;
+                return getContentKindInfo((byte[])o1);
             }
+        }
+
+        static ContentKindInfo getContentKindInfo(byte[] bytes0)
+        {
+            uint key1 = (uint)(bytes0[0] << 24 | bytes0[1] << 16 | bytes0[2] << 8 | bytes0[3]);
+            ContentKindInfo info1;
+            if (CommonManager.ContentKindDictionary.TryGetValue(key1, out info1))
+            {
+                return info1;
+            }
+            // 以前は、CS用のジャンルも、先頭の「0x0E01」を除いた2バイトだけを保存していた
+            return CommonManager.ContentKindList.FirstOrDefault(x1 => x1.Data.Nibble1 == bytes0[0] && x1.Data.Nibble2 == bytes0[1]);
         }
 
         public bool createTableIfNotExixts()

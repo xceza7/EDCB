@@ -1049,13 +1049,7 @@ namespace EpgTimer.UserCtrlView
                 caseFlag = (byte)(checkBox_Editor_caseFlag.IsChecked == true ? 1 : 0)
             };
             //
-            foreach (ContentKindInfo info1 in _contentKindInfoList)
-            {
-                EpgContentData ecd1 = new EpgContentData();
-                ecd1.content_nibble_level_1 = info1.Data.Nibble1;
-                ecd1.content_nibble_level_2 = info1.Data.Nibble2;
-                searchKey1.contentList.Add(ecd1);
-            }
+            searchKey1.contentList = _contentKindInfoList.Select(info1 => info1.Data).DeepClone();
             searchKey1.notContetFlag = (byte)(checkBox_Editor_notContent.IsChecked == true ? 1 : 0);
             // サービス
             foreach (ServiceViewItem item1 in listView_service_Tera.Items)
@@ -2435,7 +2429,7 @@ namespace EpgTimer.UserCtrlView
                                 }
                                 foreach (ContentKindInfo cki1 in listBox_Editor_Content.Items)
                                 {
-                                    if (contentKindInfo0.Data.Nibble1 == cki1.Data.Nibble1 && contentKindInfo0.Data.Nibble2 == cki1.Data.Nibble2)
+                                    if (contentKindInfo0.Data.Key == cki1.Data.Key)
                                     {
                                         MessageBox.Show("すでに追加されています");
                                         return;
