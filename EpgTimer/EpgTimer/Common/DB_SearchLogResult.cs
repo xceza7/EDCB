@@ -71,7 +71,8 @@ namespace EpgTimer.Common
             return res1;
         }
 
-        public List<SearchLogResultItem> select(SearchLogItem logItem0, SqlCommand cmd0)
+        /// <param name="isBroadcastedIncluded0">放送が終わった番組も含める</param>
+        public List<SearchLogResultItem> select(SearchLogItem logItem0, SqlCommand cmd0, bool isBroadcastedIncluded0 = false)
         {
             cmd0.CommandText = "SELECT * FROM " + tableName + " " + TABLE_NAME_ABBR +
                 " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
@@ -87,7 +88,7 @@ namespace EpgTimer.Common
                     SearchLogResultItem resutItem1 = getItem(reader1, ref i1);
                     resutItem1.epgSearchKeyInfo = logItem0.epgSearchKeyInfoS;
                     resutItem1.epgEventInfoR = _db_EpgEventInfo.getItem(reader1, ref i1);
-                    if (!resutItem1.epgEventInfoR.isBroadcasted())    // 放送終了?
+                    if (isBroadcastedIncluded0 || !resutItem1.epgEventInfoR.isBroadcasted())    // 放送終了?
                     {
                         itemList1.Add(resutItem1);
                     }
@@ -112,20 +113,55 @@ namespace EpgTimer.Common
             }
         }
 
-        void updateEpg(List<SearchLogResultItem> items0, SqlCommand cmd0)
+        /// <summary>
+        /// 登録済みの検索結果の、番組情報と状態を、新しい内容にする。変わっていなければ何もしない
+        /// </summary>
+        /// <param name="item0">新しい内容</param>
+        /// <param name="item_DB0">今のDBの内容</param>
+        void updateItem(SearchLogResultItem item0, SearchLogResultItem item_DB0, SqlCommand cmd0)
         {
-            List<EpgEventInfoR> epgList1 = new List<EpgEventInfoR>();
-            foreach (var item1 in items0)
+            // 検索し直した番組情報はIDを持たない。また、他のPCのEpgTimerが先に登録した検索結果のこともあるので、DBの行に対応付ける
+            if (item0.ID != item_DB0.ID)
             {
-                epgList1.Add(item1.epgEventInfoR);
+                item0.ID = item_DB0.ID;
+                item0.searchLogItemID = item_DB0.searchLogItemID;
+                if (item_DB0.confirmed)
+                {
+                    item0.confirmed = true;
+                }
             }
-            _db_EpgEventInfo.updateIfNotReferenced(epgList1, tableName, cmd0);
+            EpgEventInfoR epg1 = item0.epgEventInfoR;
+            epg1.ID = item_DB0.epgEventInfoID;
+            item0.epgEventInfoID = _db_EpgEventInfo.updateToLatest(item_DB0.epgEventInfoR, epg1, tableName, cmd0);
             //
-            foreach (SearchLogResultItem item1 in items0)
+            RecLogItem.RecodeStatuses status1 = item0.recodeStatus;
+            if (item0.epgEventInfoID != item_DB0.epgEventInfoID || status1 != item_DB0.recodeStatus)
             {
-                cmd0.CommandText = "UPDATE " + tableName + " SET " + COLUMN_recodeStatus + "=" + (int)item1.recodeStatus + " WHERE " + COLUMN_ID + "=" + item1.ID;
+                cmd0.CommandText = "UPDATE " + tableName + " SET " + COLUMN_recodeStatus + "=" + (int)status1 +
+                    ", " + COLUMN_epgEventInfoID + "=" + item0.epgEventInfoID + " WHERE " + COLUMN_ID + "=" + item0.ID;
                 cmd0.ExecuteNonQuery();
             }
+            if (item0.epgEventInfoID != item_DB0.epgEventInfoID)
+            {
+                _db_EpgEventInfo.delete(new long[] { item_DB0.epgEventInfoID }, cmd0);
+            }
+        }
+
+        /// <summary>
+        /// DBの検索結果から、同じ番組を探す。
+        /// 放送時刻が変わっていても同じ番組とみなすが、放送が終わった番組は、放送時刻も同じものに限る
+        /// （イベントIDは、放送が終わると、別の番組に使い回される）
+        /// </summary>
+        /// <returns>見つからなければ-1</returns>
+        static int findIndex(List<SearchLogResultItem> results_DB0, EpgEventInfoR epg0)
+        {
+            int index1 = results_DB0.FindIndex(x1 => x1.epgEventInfoR.Equals(epg0)
+                && Math.Abs((x1.epgEventInfoR.start_time - epg0.start_time).TotalMinutes) < 1);     // DBには分までしか保存されない
+            if (index1 < 0)
+            {
+                index1 = results_DB0.FindIndex(x1 => x1.epgEventInfoR.Equals(epg0) && !x1.epgEventInfoR.isBroadcasted());
+            }
+            return index1;
         }
 
         /// <summary>
@@ -136,25 +172,31 @@ namespace EpgTimer.Common
         /// <param name="cmd0"></param>
         public void update4LogItem(SearchLogItem logItem0, SqlCommand cmd0)
         {
-            List<SearchLogResultItem> results_Update1 = new List<SearchLogResultItem>();
+            List<KeyValuePair<SearchLogResultItem, SearchLogResultItem>> results_Update1 = new List<KeyValuePair<SearchLogResultItem, SearchLogResultItem>>();
             List<SearchLogResultItem> results_Insert1 = new List<SearchLogResultItem>();
             //
-            List<SearchLogResultItem> results_DB1 = select(logItem0, cmd0);
+            // 表示している間に放送が終わった番組は、次に検索するまでresultItemsに残っている。
+            // DBに有る放送済みの結果とも比べないと、保存のたびに、同じ番組の行が増えていく
+            List<SearchLogResultItem> results_DB1 = select(logItem0, cmd0, true);
             for (int i = 0; i < logItem0.resultItems.Count; i++)
             {
-                SearchLogResultItem result2 = results_DB1.Find(
-                    x1 => x1.epgEventInfoR.Equals(logItem0.resultItems[i].epgEventInfoR));
-                if (result2 != null)
+                SearchLogResultItem result1 = logItem0.resultItems[i];
+                int index1 = findIndex(results_DB1, result1.epgEventInfoR);
+                if (0 <= index1)
                 {
-                    results_Update1.Add(logItem0.resultItems[i]);
-                    results_DB1.Remove(result2);
+                    results_Update1.Add(new KeyValuePair<SearchLogResultItem, SearchLogResultItem>(result1, results_DB1[index1]));
+                    results_DB1.RemoveAt(index1);
                 }
                 else
                 {
-                    results_Insert1.Add(logItem0.resultItems[i]);
+                    results_Insert1.Add(result1);
                 }
             }
-            updateEpg(results_Update1, cmd0);
+            results_DB1.RemoveAll(x1 => x1.epgEventInfoR.isBroadcasted());  // 放送済みの結果は、ここでは削除しない
+            foreach (var kvp1 in results_Update1)
+            {
+                updateItem(kvp1.Key, kvp1.Value, cmd0);
+            }
 
             insert(results_Insert1, cmd0);
             delete(results_DB1, cmd0);
@@ -171,7 +213,7 @@ namespace EpgTimer.Common
         /// <summary>
         /// 放送が終わってから、この日数が過ぎた検索結果を、削除の対象にする。
         /// 検索ログは、これから放送される番組を調べるためのもので、放送済みの結果は表示されない。
-        /// select()は放送済みの結果を読まないので、update4LogItem()でも消えず、放置すると増え続ける。
+        /// update4LogItem()でも消さないので、放置すると増え続ける。
         /// </summary>
         public const int RETENTION_DAYS_BROADCASTED = 30;
 

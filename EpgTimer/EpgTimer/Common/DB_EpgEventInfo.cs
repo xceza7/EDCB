@@ -69,15 +69,7 @@ namespace EpgTimer.Common
         {
             StringBuilder query1 = new StringBuilder();
             query1.AppendLine("DECLARE @id BIGINT");
-            query1.AppendLine("SELECT @id = " +
-                "(" +
-                "SELECT " + COLUMN_ID + " FROM " + TABLE_NAME +
-                " WHERE " + COLUMN_original_network_id + "=" + item0.original_network_id +
-                 " AND " + COLUMN_transport_stream_id + "=" + item0.transport_stream_id +
-                 " AND " + COLUMN_service_id + "=" + item0.service_id +
-                 " AND " + COLUMN_event_id + "=" + item0.event_id +
-                 " AND " + COLUMN_start_time + "= " + q(item0.start_time.ToString(startTimeStrFormat)) +
-                 ")");
+            query1.AppendLine("SELECT @id = (" + getQuery_SelectID(item0) + ")");
             query1.AppendLine("IF @id IS NULL");
             query1.AppendLine(getQuery_Insert(item0));
             query1.AppendLine("ELSE");
@@ -86,6 +78,56 @@ namespace EpgTimer.Common
             long id1 = (long)cmd0.ExecuteScalar();
 
             return id1;
+        }
+
+        /// <summary>
+        /// 同じ番組（放送局、イベントID、放送開始時刻が同じ）の行のIDを調べる。
+        /// 放送時刻の変更などで、同じ番組の行が2つあることもあるので、1つに絞る（絞らないと、insert()がエラーになる）
+        /// </summary>
+        string getQuery_SelectID(EpgEventInfoR item0)
+        {
+            return "SELECT TOP 1 " + COLUMN_ID + " FROM " + TABLE_NAME +
+                " WHERE " + COLUMN_original_network_id + "=" + item0.original_network_id +
+                " AND " + COLUMN_transport_stream_id + "=" + item0.transport_stream_id +
+                " AND " + COLUMN_service_id + "=" + item0.service_id +
+                " AND " + COLUMN_event_id + "=" + item0.event_id +
+                " AND " + COLUMN_start_time + "=" + q(item0.start_time.ToString(startTimeStrFormat)) +
+                " ORDER BY " + COLUMN_ID;
+        }
+
+        /// <summary>
+        /// DBの番組情報を、検索し直して得た、新しい内容にする。
+        /// 他のテーブル（録画ログ）からも参照されている番組情報は、変えない
+        /// </summary>
+        /// <param name="epg_DB0">今のDBの内容</param>
+        /// <param name="epg0">新しい内容</param>
+        /// <param name="tableName0">参照元のテーブル</param>
+        /// <returns>番組情報のID。放送時刻が変わり、その時刻の行が別にあれば、そのIDになる（同じ番組の行を2つ作らないため）</returns>
+        public long updateToLatest(EpgEventInfoR epg_DB0, EpgEventInfoR epg0, string tableName0, SqlCommand cmd0)
+        {
+            // 検索し直していないものは、DBの方が新しいことがある（他のPCのEpgTimerが更新した時など）
+            if (epg0.lastUpdate <= epg_DB0.lastUpdate || isSameContent(epg_DB0, epg0)) { return epg_DB0.ID; }
+            //
+            cmd0.CommandText = getQuery_SelectID(epg0);
+            epg0.ID = (cmd0.ExecuteScalar() as long?) ?? epg_DB0.ID;
+            updateIfNotReferenced(new List<EpgEventInfoR>() { epg0 }, tableName0, cmd0);
+
+            return epg0.ID;
+        }
+
+        /// <summary>
+        /// DBに保存する内容が同じか（更新日時は比べない）
+        /// </summary>
+        bool isSameContent(EpgEventInfoR epg_DB0, EpgEventInfoR epg0)
+        {
+            Dictionary<string, string> values_DB1 = getFieldNameValues(epg_DB0);
+            foreach (var kvp1 in getFieldNameValues(epg0))
+            {
+                if (kvp1.Key == COLUMN_lastUpdate) { continue; }
+                string value_DB1;
+                if (!values_DB1.TryGetValue(kvp1.Key, out value_DB1) || value_DB1 != kvp1.Value) { return false; }
+            }
+            return true;
         }
 
         /// <summary>
@@ -279,7 +321,7 @@ namespace EpgTimer.Common
             {
                 addEpgComponentInfo(ref dict1, COLUMN_ComponentInfo, item0.ComponentInfo);
             }
-            if (item0.AudioInfo != null)
+            if (item0.AudioInfo != null && 0 < item0.AudioInfo.componentList.Count)
             {
                 addEpgAudioComponentInfo(ref dict1, COLUMN_AudioInfo, item0.AudioInfo);
             }

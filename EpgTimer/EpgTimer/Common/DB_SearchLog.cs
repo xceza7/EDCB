@@ -491,6 +491,7 @@ namespace EpgTimer.Common
         {
             cmd0.CommandText = _db_EpgSearchKeyInfo.getQuery_Insert(logItem0.epgSearchKeyInfoS);
             logItem0.epgSearchKeyInfoS.ID = (long)cmd0.ExecuteScalar();
+            logItem0.epgSearchKeyInfoID = logItem0.epgSearchKeyInfoS.ID;    // 「全て検索」で、条件をDBから読み直すのに使う
 
             cmd0.CommandText = getQuery_Insert(logItem0);
             logItem0.ID = (long)cmd0.ExecuteScalar();
