@@ -452,6 +452,8 @@ namespace EpgTimer.Common
 
         /// <summary>
         /// ジャンル(大分類)が1つでも一致するか。録画ログ側にジャンル情報が無い時は一致とみなす。
+        /// CS用のジャンルは、「スポーツ(CS)」「洋画(CS)」などを大分類とする。「中断情報」などの付属情報は、ジャンルではないので比べない。
+        /// Tools/EdcbLogMcp の Genre.IsMatch も、同じ規則にすること
         /// </summary>
         /// <param name="query0">検索する番組のジャンル</param>
         /// <param name="target0">録画ログ側のジャンル</param>
@@ -459,14 +461,18 @@ namespace EpgTimer.Common
         {
             foreach (EpgContentData ecd1 in query0.nibbleList)
             {
-                if (target0.nibbleList.Count == 0)    // ジャンル情報が無い
+                if (ecd1.IsAttributeInfo) { continue; }
+                //
+                uint category1 = ecd1.CategoryKey;
+                bool isTargetEmpty1 = true;     // ジャンル情報が無い
+                foreach (EpgContentData ecd2 in target0.nibbleList)
                 {
-                    return true;
+                    if (ecd2.IsAttributeInfo) { continue; }
+                    //
+                    isTargetEmpty1 = false;
+                    if (ecd2.CategoryKey == category1) { return true; }
                 }
-                if (target0.nibbleList.Exists(x1 => x1.content_nibble_level_1 == ecd1.content_nibble_level_1))
-                {
-                    return true;
-                }
+                if (isTargetEmpty1) { return true; }
             }
             return false;
         }

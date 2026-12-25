@@ -160,9 +160,17 @@ namespace EpgTimer.Common
 
         public static List<EpgContentData> getEpgContentData(SqlDataReader reader0, ref int i0)
         {
+            return getEpgContentData((byte[])reader0[i0++]);
+        }
+
+        /// <summary>
+        /// 「定時・総合」は0x00000000で、以前の「ジャンル無し」の保存形式(4バイトの0)と同じになる。
+        /// 4バイトの0だけなら「ジャンル無し」とし、「定時・総合」だけの時は、2つ並べて保存して区別する（addEpgContentData）
+        /// </summary>
+        static List<EpgContentData> getEpgContentData(byte[] bytes1)
+        {
             List<EpgContentData> nibbleList1 = new List<EpgContentData>();
-            byte[] bytes1 = (byte[])reader0[i0++];
-            if (4 <= bytes1.Length)
+            if (4 < bytes1.Length || (bytes1.Length == 4 && bytes1.Any(x1 => x1 != 0)))
             {
                 int i1 = 0;
                 while (i1 < bytes1.Length)
@@ -174,7 +182,7 @@ namespace EpgTimer.Common
                         user_nibble_1 = bytes1[i1++],
                         user_nibble_2 = bytes1[i1++]
                     };
-                    if (ecd1.content_nibble_level_1 == 0 && ecd1.content_nibble_level_2 == 0 && ecd1.user_nibble_1 == 0 && ecd1.user_nibble_2 == 0)
+                    if (isAllZero(ecd1) && nibbleList1.Any(isAllZero))
                     {
                         continue;
                     }
@@ -186,6 +194,11 @@ namespace EpgTimer.Common
             }
 
             return nibbleList1;
+        }
+
+        static bool isAllZero(EpgContentData ecd0)
+        {
+            return (ecd0.content_nibble_level_1 == 0 && ecd0.content_nibble_level_2 == 0 && ecd0.user_nibble_1 == 0 && ecd0.user_nibble_2 == 0);
         }
 
         public override EpgEventInfoR getItem(SqlDataReader reader0, ref int i0)
@@ -315,7 +328,7 @@ namespace EpgTimer.Common
             }
             else
             {
-                dict1.Add(COLUMN_ContentInfo, "0");
+                dict1.Add(COLUMN_ContentInfo, "0x");
             }
             if (item0.ComponentInfo != null)
             {
@@ -365,21 +378,17 @@ namespace EpgTimer.Common
 
         public static void addEpgContentData(ref Dictionary<string, string> dict0, string column0, List<EpgContentData> ecdList0)
         {
-            StringBuilder sb1 = new StringBuilder();
+            StringBuilder sb1 = new StringBuilder("0x");    // ジャンル無しは、0バイト
+            if (ecdList0.Count == 1 && isAllZero(ecdList0[0]))
+            {
+                sb1.Append("00000000");     // 「定時・総合」だけの時は、2つ並べる
+            }
             foreach (EpgContentData epgContentData1 in ecdList0)
             {
-                if (sb1.Length == 0)
-                {
-                    sb1.Append("0x");
-                }
                 sb1.Append(epgContentData1.content_nibble_level_1.ToString("X2"));
                 sb1.Append(epgContentData1.content_nibble_level_2.ToString("X2"));
                 sb1.Append(epgContentData1.user_nibble_1.ToString("X2"));
                 sb1.Append(epgContentData1.user_nibble_2.ToString("X2"));
-            }
-            if (sb1.Length == 0)
-            {
-                sb1.Append(0);
             }
             dict0.Add(column0, sb1.ToString());
         }

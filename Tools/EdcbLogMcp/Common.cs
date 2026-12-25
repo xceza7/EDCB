@@ -89,21 +89,30 @@ namespace EdcbLogMcp
             { 0x4, "音楽" }, { 0x5, "バラエティ" }, { 0x6, "映画" }, { 0x7, "アニメ・特撮" },
             { 0x8, "ドキュメンタリー・教養" }, { 0x9, "劇場・公演" }, { 0xA, "趣味・教育" }, { 0xB, "福祉" },
             { 0xF, "その他" },
+            // CS用のジャンル(0x0E 0x01 のあとの、ユーザー分類1ごと)
+            { CsBase, "スポーツ(CS)" }, { CsBase + 1, "洋画(CS)" }, { CsBase + 2, "邦画(CS)" }, { CsBase + 3, "その他(CS)" },
         };
+        const int CsBase = 0x0E0100;
 
         /// <summary>
         /// DBの ContentInfo 列(4バイトずつ: 大分類, 中分類, ユーザー分類1, 2)から、大分類の一覧を取り出す。
-        /// 4バイトとも0の組は無視する(EpgTimerと同じ)。
+        /// EpgTimerと同じく、4バイトの0だけなら「ジャンル無し」とし、「中断情報」などの付属情報(0x0E 0x00)は無視する。
+        /// CS用のジャンルは、「スポーツ(CS)」「洋画(CS)」などを大分類とする。
         /// </summary>
         public static int[] ParseLevel1(object dbValue)
         {
             byte[] bytes = dbValue as byte[];
-            if (bytes == null || bytes.Length < 4) { return Array.Empty<int>(); }
+            if (bytes == null || bytes.Length < 4 || (bytes.Length == 4 && bytes.All(b => b == 0))) { return Array.Empty<int>(); }
             var list = new List<int>();
             for (int i = 0; i + 3 < bytes.Length; i += 4)
             {
-                if (bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 0 && bytes[i + 3] == 0) { continue; }
-                if (!list.Contains(bytes[i])) { list.Add(bytes[i]); }
+                int genre = bytes[i];
+                if (genre == 0x0E)
+                {
+                    if (bytes[i + 1] == 0) { continue; }
+                    genre = genre << 16 | bytes[i + 1] << 8 | bytes[i + 2];
+                }
+                if (!list.Contains(genre)) { list.Add(genre); }
             }
             return list.ToArray();
         }
