@@ -39,12 +39,16 @@ namespace EpgTimer.DefineClass
         #region - Method -
         #endregion
 
+        /// <summary>
+        /// 同じ番組の録画か。イベントIDは別の番組に使い回されるので、放送日時も比べる（放送時刻の変更があるので、1日以内なら同じとみなす）
+        /// </summary>
         public bool equals(RecFileInfo rfi0)
         {
             return (rfi0.OriginalNetworkID == epgEventInfoR.original_network_id
                 && rfi0.TransportStreamID == epgEventInfoR.transport_stream_id
                 && rfi0.ServiceID == epgEventInfoR.service_id
-                && rfi0.EventID == epgEventInfoR.event_id);
+                && rfi0.EventID == epgEventInfoR.event_id
+                && Math.Abs((rfi0.StartTime - epgEventInfoR.start_time).TotalDays) < 1);
         }
 
         public ulong Create64Key()

@@ -68,7 +68,7 @@ namespace EpgTimer
             listView_RecLog.DataContext = _recLogItems;
             comboBox_Edit_Status.DataContext = new object[] {
                 RecLogItem.RecodeStatuses.予約済み, RecLogItem.RecodeStatuses.録画完了, RecLogItem.RecodeStatuses.録画異常,  RecLogItem.RecodeStatuses.視聴済み,
-                RecLogItem.RecodeStatuses.無効登録, RecLogItem.RecodeStatuses.不明
+                RecLogItem.RecodeStatuses.無効登録, RecLogItem.RecodeStatuses.放送中止, RecLogItem.RecodeStatuses.不明
             };
             //
             db_RecLog = new DB_RecLog(Settings.Instance.RecLog_DB_MachineName, Settings.Instance.RecLog_DB_InstanceName);
@@ -389,7 +389,13 @@ namespace EpgTimer
 
         string getText(RichTextBox richTextBox0)
         {
-            return new TextRange(richTextBox0.Document.ContentStart, richTextBox0.Document.ContentEnd).Text;
+            string text1 = new TextRange(richTextBox0.Document.ContentStart, richTextBox0.Document.ContentEnd).Text;
+            // 最後の段落の終わりにも改行が付くので、除かないと、保存のたびに改行が1つずつ増える
+            if (text1.EndsWith(Environment.NewLine))
+            {
+                text1 = text1.Substring(0, text1.Length - Environment.NewLine.Length);
+            }
+            return text1;
         }
 
         void setText(RichTextBox richTextBox0, string text0)
@@ -1059,7 +1065,10 @@ namespace EpgTimer
             if (_recLogItem_Edit == null) { return; }
             //
             _recLogItem_Edit.epgEventInfoR.ShortInfo.event_name = textBox_Edit_ProgramTitle.Text;
-            _recLogItem_Edit.recodeStatus = (RecLogItem.RecodeStatuses)comboBox_Edit_Status.SelectedItem;
+            if (comboBox_Edit_Status.SelectedItem != null)  // 選択肢に無い状態なら、変えない
+            {
+                _recLogItem_Edit.recodeStatus = (RecLogItem.RecodeStatuses)comboBox_Edit_Status.SelectedItem;
+            }
             _recLogItem_Edit.epgAllowOverWrite = (checkBox_AllowOverWrite.IsChecked == true);
             _recLogItem_Edit.recFilePath = textBox_RecFilePath.Text;
             _recLogItem_Edit.comment = getText(richTextBox_Comment);

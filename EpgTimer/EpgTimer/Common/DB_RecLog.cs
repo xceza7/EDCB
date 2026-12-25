@@ -171,12 +171,13 @@ namespace EpgTimer.Common
                     }
                     sb2.Append(item2);
                 }
+                if (sb2.Length == 0) { continue; }  // 検索する列が選ばれていない
                 //
                 if (0 < sb1.Length)
                 {
                     sb1.Append(" AND ");
                 }
-                sb1.Append(sb2.ToString());
+                sb1.Append("(" + sb2.ToString() + ")");
             }
             return seach(sb1.ToString(), recodeStatuse0, count0, cmd0, epgContentInfo0);
         }
