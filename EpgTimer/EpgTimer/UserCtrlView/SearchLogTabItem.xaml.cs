@@ -749,10 +749,15 @@ namespace EpgTimer.UserCtrlView
         }
 
         /// <summary>
-        /// 検索結果が録画済みかどうかを、番組名で録画ログと照合して、状態に反映する(メモリ上のみ)。検索の直後に呼ぶ
+        /// 検索結果が録画済みかどうかを、番組名で録画ログと照合して、状態に反映する(メモリ上のみ)。検索の直後に呼ぶ。
+        /// 予約済みの番組の再放送の印も付ける
         /// </summary>
         void judgeRecorded(IEnumerable<SearchLogItem> logItems0)
         {
+            if (CommonManager.Instance.DB.IsReserveInfoLoaded)
+            {
+                SearchLogResultItem.markReservedRerun(logItems0, CommonManager.Instance.DB.ReserveList.Values);
+            }
             db_SearchLog.searchTitleByRecLog(logItems0.SelectMany(x1 => x1.resultItems).ToList(), true);
         }
 
@@ -776,6 +781,7 @@ namespace EpgTimer.UserCtrlView
         void changeVisibility_Resutltems()
         {
             int recordedCount1 = 0;
+            int reservedRerunCount1 = 0;
             foreach (var item1 in _searchLogResultItems)
             {
                 if (item1.isHiddenAsRecorded)
@@ -783,7 +789,14 @@ namespace EpgTimer.UserCtrlView
                     item1.isVisible = false;
                     if (isShowConfirmedResult || !item1.confirmed)
                     {
-                        recordedCount1++;
+                        if (item1.isReservedRerun)
+                        {
+                            reservedRerunCount1++;
+                        }
+                        else
+                        {
+                            recordedCount1++;
+                        }
                     }
                 }
                 else if (isShowConfirmedResult)
@@ -799,7 +812,10 @@ namespace EpgTimer.UserCtrlView
                     }
                 }
             }
-            textBlock_Result_RecordedHidden.Text = (recordedCount1 == 0) ? null : "録画済み " + recordedCount1 + "件を非表示";
+            List<string> hidden1 = new List<string>();
+            if (0 < recordedCount1) { hidden1.Add("録画済み " + recordedCount1 + "件"); }
+            if (0 < reservedRerunCount1) { hidden1.Add("予約済みの再放送 " + reservedRerunCount1 + "件"); }
+            textBlock_Result_RecordedHidden.Text = (hidden1.Count == 0) ? null : string.Join("、", hidden1) + "を非表示";
             deselectHiddenAsRecorded();
         }
 
@@ -1265,6 +1281,11 @@ namespace EpgTimer.UserCtrlView
                                 break;
                             }
                         }
+                    }
+                    if (isUpdated1 && !_isEpgUpdated)
+                    {
+                        // 「録画済みの可能性あり」の印は、DBに保存していない。このあと検索をしない時は、ここで付け直す
+                        db_SearchLog.markSimilarRecorded(searchLogItems1.SelectMany(x1 => x1.resultItems).ToList());
                     }
                     //
                     Dispatcher.BeginInvoke(new Action(() =>

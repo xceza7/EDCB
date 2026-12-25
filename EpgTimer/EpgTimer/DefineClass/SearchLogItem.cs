@@ -451,7 +451,7 @@ namespace EpgTimer.DefineClass
 
         private void ResultItem1_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == "confirmed" || e.PropertyName == "status")
+            if (e.PropertyName == "confirmed" || e.PropertyName == "status" || e.PropertyName == "isHiddenAsRecorded")
             {
                 setResult_NewProperty();
             }

@@ -25,6 +25,8 @@ namespace EpgTimer.Common
         public bool HasDecoration;
         /// <summary>番組名のあとに書かれた、その回の見出し「【…】」があった（Subtitleに含めてある）</summary>
         public bool HasHeadline;
+        /// <summary>再放送の印（[再]など）が付いていた</summary>
+        public bool IsRerun;
         /// <summary>副題（Seriesと同じ正規化）。無ければ空文字</summary>
         public string Subtitle = string.Empty;
         /// <summary>シリーズ名と副題をつなげたもの。区切りが無く副題がシリーズ名に続けて書かれた場合の照合に使う</summary>
@@ -45,6 +47,9 @@ namespace EpgTimer.Common
     {
         // 🈑 のような囲み文字(U+1F200〜1F2FF)。NFKCで「字」などの普通の文字に変わってしまうので、先に除く
         static readonly Regex rgxEnclosedMark = new Regex("\uD83C[\uDE00-\uDEFF]", RegexOptions.Compiled);
+        // 再放送の印。囲み文字の「再」(U+1F21E)と、[再] 【再】 (再) (再放送)（NFKC正規化後の形）
+        const string EnclosedRerunMark = "\uD83C\uDE1E";
+        static readonly Regex rgxRerunMark = new Regex(@"[\[【\(]再(?:放送)?[\]】\)]", RegexOptions.Compiled);
         // [新] [再] 【字】 など、放送の付加情報を表す括弧書き（NFKC正規化後の形）
         static readonly Regex rgxMarkerBracket = new Regex(@"\[[^\]]*\]|【[^】]*】", RegexOptions.Compiled);
         // 【…】。4文字以上のものは、付加情報ではなく、その回の見出し（「番組名【今週のテーマ】」）のことが多い
@@ -99,6 +104,8 @@ namespace EpgTimer.Common
         const int MinSubtitleLength = 4;
         // 副題を根拠にシリーズ名の違いを許す時の、シリーズ名の最小の長さ
         const int MinSeriesLength = 4;
+        // 再放送らしいかを比べる時の、最初の語を除いた残りの最小の長さ
+        const int MinRerunRestLength = 6;
 
         static readonly Regex rgxSpaces = new Regex(@"\s+", RegexOptions.Compiled);
 
@@ -118,6 +125,7 @@ namespace EpgTimer.Common
             {
                 // 不正なUnicodeの時は、そのまま続ける
             }
+            key1.IsRerun = (title0 ?? string.Empty).Contains(EnclosedRerunMark) || rgxRerunMark.IsMatch(s1);
 
             // 前編・後編。[前] [後] は次の行で付加情報として除かれてしまうので、先に探す
             Match partMatch1 = rgxPart.Match(s1);
@@ -263,6 +271,45 @@ namespace EpgTimer.Common
                 return hasSubtitles1 && isSameSubtitle(query0.Subtitle, recorded0.Subtitle);
             }
             return true;
+        }
+
+        /// <summary>
+        /// 再放送の印が付いた番組(rerun0)が、予約してある番組(reserved0)の再放送か。
+        /// まだ録画できていないので、IsSameより厳しく、どちらから見ても同じ番組の時だけtrue
+        /// （再放送の側に話数や副題が無く、どの回か分からないものを除く）
+        /// </summary>
+        public static bool IsRerunOf(TitleKey rerun0, TitleKey reserved0)
+        {
+            return rerun0.IsRerun && IsSame(rerun0, reserved0) && IsSame(reserved0, rerun0);
+        }
+
+        /// <summary>
+        /// 「録画済みの可能性あり」とみなす、GetRerunSimilarityの最小の値。
+        /// 番組名の後半だけを書き換えた再放送（「○○ 最重要会議に密着」と「○○の舞台裏」）が入り、
+        /// 同じシリーズの別の回がほとんど入らない値にしてある
+        /// </summary>
+        public const double MinRerunSimilarity = 0.65;
+
+        /// <summary>
+        /// 再放送の印が付いた番組(query0)が、録画済みの番組(recorded0)の再放送で、番組名が書き換えられたものらしいか。
+        /// IsSameと違い、似ているだけなので、録画済みとは断定できない。
+        /// 最初の語（「ＮＨＫスペシャル」など）が同じものどうしの、残りの部分の類似度(0〜1)を返す。
+        /// 再放送の印が無い時や、話数・番号などから別の回と分かる時は0
+        /// </summary>
+        public static double GetRerunSimilarity(TitleKey query0, TitleKey recorded0)
+        {
+            if (!query0.IsRerun || !query0.IsComparable || !recorded0.IsComparable) { return 0; }
+            if (query0.SeriesTokens[0] != recorded0.SeriesTokens[0]) { return 0; }
+            if (query0.Part != null && recorded0.Part != null && query0.Part != recorded0.Part) { return 0; }
+            if (query0.Year != null && recorded0.Year != null && query0.Year != recorded0.Year) { return 0; }
+            if (query0.Episode != null && recorded0.Episode != null && query0.Episode != recorded0.Episode) { return 0; }
+
+            string queryRest1 = query0.Full.Substring(query0.SeriesTokens[0].Length);
+            string recordedRest1 = recorded0.Full.Substring(recorded0.SeriesTokens[0].Length);
+            // 短いものは、別の回でもたまたま似る（「雪の夜」と「月の夜」）
+            if (Math.Min(queryRest1.Length, recordedRest1.Length) < MinRerunRestLength) { return 0; }
+            if (isDifferentSubtitleNumbers(queryRest1, recordedRest1)) { return 0; }
+            return diceCoefficient(queryRest1, recordedRest1);
         }
 
         /// <summary>

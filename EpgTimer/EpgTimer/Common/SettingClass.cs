@@ -819,7 +819,7 @@ namespace EpgTimer
         }
         bool _RecLog_SearchLog_IsEnabled = false;
         /// <summary>
-        /// 検索ログの検索結果で、録画済み(録画完了・視聴済み)の番組を隠すか。全てのタブで共通
+        /// 検索ログの検索結果で、録画済み(録画完了・視聴済み)の番組と、予約済みの番組の再放送を隠すか。全てのタブで共通
         /// </summary>
         public bool RecLog_SearchLog_IsRecordedExcluded
         {

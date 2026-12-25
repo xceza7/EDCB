@@ -479,6 +479,7 @@ namespace EpgTimer.Common
             List<TitleIndexEntry> index1 = new List<TitleIndexEntry>();
             cmd0.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + ", " + TABLE_NAME_ABBR + "." + COLUMN_recodeStatus + ", " +
                 DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ShortInfo_event_name + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + ", " +
                 DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ContentInfo +
                 " FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
                 " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
@@ -491,7 +492,9 @@ namespace EpgTimer.Common
                     TitleIndexEntry entry1 = new TitleIndexEntry();
                     entry1.ID = (long)reader1[i1++];
                     entry1.Status = (RecLogItem.RecodeStatuses)reader1[i1++];
-                    entry1.Key = TitleMatcher.Parse((string)reader1[i1++]);
+                    entry1.Title = (string)reader1[i1++];
+                    entry1.Key = TitleMatcher.Parse(entry1.Title);
+                    entry1.StartTime = (DateTime)reader1[i1++];
                     entry1.Genre = new EpgContentInfo() { nibbleList = DB_EpgEventInfo.getEpgContentData(reader1, ref i1) };
                     index1.Add(entry1);
                 }

@@ -66,9 +66,11 @@ namespace EpgTimer.DefineClass
         /// 検索結果の状態を、現在の予約に合わせる。
         /// 予約があれば「予約済み」(無効の予約は「無効登録」)にし、予約が無くなっていれば「なし」に戻す。
         /// 「録画完了」などの状態は、変えない。
+        /// 予約済みの番組の再放送の印も、現在の予約に合わせる。
         /// </summary>
         public static void reflectReserveStatus(IEnumerable<SearchLogItem> logItems0, IEnumerable<ReserveData> reserves0)
         {
+            markReservedRerun(logItems0, reserves0);
             var reserveDict1 = new Dictionary<UInt64, ReserveData>();
             foreach (ReserveData reserveData1 in reserves0)
             {
@@ -97,6 +99,36 @@ namespace EpgTimer.DefineClass
                                 break;
                         }
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 予約済みの番組の再放送に、印を付け直す(メモリ上のみ。状態は変えない)。
+        /// 録画できる見込みの予約だけを根拠にする(無効の予約、チューナーが足りない予約、視聴だけの予約は除く)。
+        /// </summary>
+        public static void markReservedRerun(IEnumerable<SearchLogItem> logItems0, IEnumerable<ReserveData> reserves0)
+        {
+            List<KeyValuePair<ReserveData, TitleKey>> reserves1 = null;
+            foreach (SearchLogItem logItem1 in logItems0)
+            {
+                foreach (SearchLogResultItem resultItem1 in logItem1.resultItems)
+                {
+                    ReserveData original1 = null;
+                    TitleKey key1 = TitleMatcher.Parse(resultItem1.tvProgramTitle);
+                    if (key1.IsRerun)
+                    {
+                        if (reserves1 == null)
+                        {
+                            reserves1 = reserves0.Where(x1 => x1.IsEnabled && !x1.IsWatchMode && x1.OverlapMode == 0)
+                                .OrderBy(x1 => x1.StartTime)
+                                .Select(x1 => new KeyValuePair<ReserveData, TitleKey>(x1, TitleMatcher.Parse(x1.Title))).ToList();
+                        }
+                        DateTime start1 = resultItem1.epgEventInfoR.start_time;
+                        original1 = reserves1.Where(x1 => x1.Key.StartTime < start1 && TitleMatcher.IsRerunOf(key1, x1.Value))
+                            .Select(x1 => x1.Key).FirstOrDefault();
+                    }
+                    resultItem1.reservedOriginal = original1;
                 }
             }
         }
@@ -435,6 +467,14 @@ namespace EpgTimer.DefineClass
                     {
                         status = "放";
                     }
+                    else if (reservedOriginal != null)
+                    {
+                        status = "(予)";
+                    }
+                    else if (similarRecorded != null)
+                    {
+                        status = "録?";
+                    }
                     else
                     {
                         status = null;
@@ -472,6 +512,9 @@ namespace EpgTimer.DefineClass
                 case RecLogItem.RecodeStatuses.無効登録:
                 case RecLogItem.RecodeStatuses.不明:
                     statusColor = Brushes.Black;
+                    break;
+                case RecLogItem.RecodeStatuses.NONE:
+                    statusColor = (reservedOriginal == null && similarRecorded != null) ? Brushes.Firebrick : Brushes.Navy;
                     break;
                 default:
                     statusColor = Brushes.Navy;
@@ -545,12 +588,78 @@ namespace EpgTimer.DefineClass
             {
                 this._recodeStatus = value;
                 setStatusProperty(value);
+                NotifyPropertyChanged("statusToolTip");
             }
         }
         RecLogItem.RecodeStatuses _recodeStatus = RecLogItem.RecodeStatuses.NONE;
 
         /// <summary>
-        /// 「録画済みは除く」が有効で、録画済みなので隠すか。
+        /// 番組名が似ている、録画済みの番組。再放送（[再]）で、録画済みの可能性がある時だけ入る。無ければnull。
+        /// 似ているだけなので、状態(recodeStatus)は変えず、「録画済みは除く」でも隠さない。DBには保存しない
+        /// </summary>
+        public TitleIndexEntry similarRecorded
+        {
+            get { return this._similarRecorded; }
+            set
+            {
+                if (this._similarRecorded != value)
+                {
+                    this._similarRecorded = value;
+                    setStatusProperty(recodeStatus);
+                    NotifyPropertyChanged("statusToolTip");
+                }
+            }
+        }
+        TitleIndexEntry _similarRecorded = null;
+
+        /// <summary>
+        /// この番組より前に放送される、同じ番組の予約。再放送（[再]）で、予約してある時だけ入る。無ければnull。
+        /// 予約は取り消しや失敗があるので、状態(recodeStatus)は変えず、DBにも保存しない（現在の予約から、そのつど付け直す）
+        /// </summary>
+        public ReserveData reservedOriginal
+        {
+            get { return this._reservedOriginal; }
+            set
+            {
+                if (this._reservedOriginal != value)
+                {
+                    this._reservedOriginal = value;
+                    setStatusProperty(recodeStatus);
+                    NotifyPropertyChanged("statusToolTip");
+                    NotifyPropertyChanged("isHiddenAsRecorded");
+                }
+            }
+        }
+        ReserveData _reservedOriginal = null;
+
+        /// <summary>
+        /// 予約済みの番組の再放送か（この番組自体の状態がある時は、その状態を優先する）
+        /// </summary>
+        public bool isReservedRerun
+        {
+            get { return reservedOriginal != null && recodeStatus == RecLogItem.RecodeStatuses.NONE; }
+        }
+
+        /// <summary>
+        ///  ListViewItem Property
+        /// </summary>
+        public string statusToolTip
+        {
+            get
+            {
+                if (isReservedRerun)
+                {
+                    return "予約済みの番組の再放送\n"
+                        + reservedOriginal.StartTime.ToString("yyyy/MM/dd(ddd) HH:mm") + "　" + reservedOriginal.Title;
+                }
+                if (similarRecorded == null || recodeStatus != RecLogItem.RecodeStatuses.NONE) { return null; }
+                return "録画済みの可能性あり（番組名が似ている録画）\n"
+                    + similarRecorded.StartTime.ToString("yyyy/MM/dd(ddd) HH:mm") + "　" + similarRecorded.Title;
+            }
+        }
+
+        /// <summary>
+        /// 「録画済みは除く」が有効で、録画済みなので隠すか。予約済みの番組の再放送も、録画済みに準じて隠す。
         /// 録画異常・不明(録り直しが必要かもしれない)と、予約済み・無効登録(まだ録画できていない)は、隠さない
         /// </summary>
         public bool isHiddenAsRecorded
@@ -558,7 +667,7 @@ namespace EpgTimer.DefineClass
             get
             {
                 return Settings.Instance.RecLog_SearchLog_IsRecordedExcluded
-                    && (recodeStatus == RecLogItem.RecodeStatuses.録画完了 || recodeStatus == RecLogItem.RecodeStatuses.視聴済み);
+                    && (recodeStatus == RecLogItem.RecodeStatuses.録画完了 || recodeStatus == RecLogItem.RecodeStatuses.視聴済み || isReservedRerun);
             }
         }
 
