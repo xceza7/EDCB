@@ -18,7 +18,8 @@ namespace EpgTimer.Common
             COLUMN_dateList = "dateList", COLUMN_serviceList = "serviceList", COLUMN_videoList = "videoList", COLUMN_audioList = "audioList",
             COLUMN_aimaiFlag = "aimaiFlag", COLUMN_notContetFlag = "notContetFlag", COLUMN_notDateFlag = "notDateFlag", COLUMN_freeCAFlag = "freeCAFlag",
             COLUMN_chkRecEnd = "chkRecEnd", COLUMN_chkRecDay = "chkRecDay", COLUMN_chkRecNoService = "chkRecNoService",
-            COLUMN_chkDurationMin = "chkDurationMin", COLUMN_chkDurationMax = "chkDurationMax";
+            COLUMN_chkDurationMin = "chkDurationMin", COLUMN_chkDurationMax = "chkDurationMax",
+            COLUMN_isPaidOnly = "isPaidOnly";
         const int CONTENTLIST_MAXBYTES = 1000,  // 1件4バイト。CommonManager.ContentKindListの全て(178件)が入る
             DATELIST_MAXBYTES = 2000,           // 1件10バイト
             SERVICELIST_MAXBYTES = 8000;        // 1件8バイト
@@ -81,6 +82,14 @@ namespace EpgTimer.Common
                 chkDurationMin = (ushort)(int)reader0[i0++],
                 chkDurationMax = (ushort)(int)reader0[i0++],
             };
+            if (i0 < reader0.FieldCount)    // 列の追加に失敗していることがある
+            {
+                bool isPaidOnly1 = (reader0[i0++] as bool? == true);
+                if (isPaidOnly1 && keyInfo1.freeCAFlag == 1)
+                {
+                    keyInfo1.freeCAFlag = 2;
+                }
+            }
 
             return keyInfo1;
         }
@@ -127,7 +136,9 @@ namespace EpgTimer.Common
             dict1.Add(COLUMN_aimaiFlag, item0.aimaiFlag.ToString());
             dict1.Add(COLUMN_notContetFlag, item0.notContetFlag.ToString());
             dict1.Add(COLUMN_notDateFlag, item0.notDateFlag.ToString());
+            // freeCAFlagは0～2の値だが、列は[bit]なので、2(有料のみ)が1(無料のみ)になる。isPaidOnlyで区別する
             dict1.Add(COLUMN_freeCAFlag, item0.freeCAFlag.ToString());
+            dict1.Add(COLUMN_isPaidOnly, item0.freeCAFlag == 2 ? "1" : "0");
             dict1.Add(COLUMN_chkRecEnd, item0.chkRecEnd.ToString());
             dict1.Add(COLUMN_chkRecDay, item0.chkRecDay.ToString());
             dict1.Add(COLUMN_chkRecNoService, item0.chkRecNoService.ToString());
@@ -274,7 +285,21 @@ namespace EpgTimer.Common
                 "[" + COLUMN_chkRecNoService + "] [bit] NOT NULL," +
                 "[" + COLUMN_chkDurationMin + "] [int] NOT NULL," +
                 "[" + COLUMN_chkDurationMax + "] [int] NOT NULL," +
+                "[" + COLUMN_isPaidOnly + "] [bit]," +
                 "CONSTRAINT [PK_EpgSearchKeyInfo] PRIMARY KEY CLUSTERED ([" + COLUMN_ID + "] ASC))";
+            cmd0.ExecuteNonQuery();
+        }
+
+        /// <summary>
+        /// 列は順番に読んでいるので、古い版のEpgTimerでも読めるように、必ず末尾に追加する
+        /// </summary>
+        public void alterTable_COLUMN_isPaidOnly(SqlCommand cmd0)
+        {
+            cmd0.CommandText = "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS" +
+                " WHERE TABLE_NAME = " + q(tableName) + " AND COLUMN_NAME = " + q(COLUMN_isPaidOnly);
+            if (cmd0.ExecuteScalar() != null) { return; }
+            //
+            cmd0.CommandText = "ALTER TABLE " + tableName + " ADD " + COLUMN_isPaidOnly + " [bit]";
             cmd0.ExecuteNonQuery();
         }
 

@@ -599,9 +599,9 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 幅が足りずに保存できないことがあった列を広げる
+        /// 条件を正しく保存できないことがあった列を直す（幅を広げる、足りない列を追加する）
         /// </summary>
-        public void alterTable_widenColumns()
+        public void alterTable_SearchKey()
         {
             try
             {
@@ -610,6 +610,7 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
+                        _db_EpgSearchKeyInfo.alterTable_COLUMN_isPaidOnly(cmd1);
                         _db_NotWord.alterTable_widenColumns(cmd1);
                         _db_EpgSearchKeyInfo.alterTable_widenColumns(cmd1);
                     }

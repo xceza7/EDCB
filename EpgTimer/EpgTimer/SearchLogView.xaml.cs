@@ -128,7 +128,7 @@ namespace EpgTimer
             {
                 System.Diagnostics.Trace.WriteLine("DB Table searchLogNotWord changed.");
             }
-            _db_SearchLog.alterTable_widenColumns();
+            _db_SearchLog.alterTable_SearchKey();
         }
 
         void updateView()
