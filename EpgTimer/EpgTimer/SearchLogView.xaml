@@ -35,6 +35,14 @@
                         <List MarkerStyle="LowerRoman">
                             <ListItem>
                                 <Paragraph>
+                                    検索ログ名
+                                </Paragraph>
+                                <Paragraph>
+                                    初期設定では、検索ワードがそのまま検索ログ名になります。検索ワードが無く、ジャンルだけを指定した時は、「[映画 - 邦画]」のように、[]で括ったジャンル名になります。別の名前を付ける時は、検索ログ名の右のチェックを外してください。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem>
+                                <Paragraph>
                                     フィルタ機能
                                 </Paragraph>
                                 <List MarkerStyle="Box">

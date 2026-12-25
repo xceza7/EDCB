@@ -86,6 +86,7 @@ namespace EpgTimer.UserCtrlView
             //
             listBox_Editor_Date.ItemsSource = _dateItemList;
             listBox_Editor_Content.ItemsSource = _contentKindInfoList;
+            _contentKindInfoList.CollectionChanged += delegate { updateSearchLogName(); };
             listView_Edit_NotWord.ItemsSource = _notWordItems;
             listView_service_Tera.ItemsSource = _serviceList_Tere;
             listView_service_BS.ItemsSource = _serviceList_BS;
@@ -494,9 +495,7 @@ namespace EpgTimer.UserCtrlView
             logItem_Edit = logItem0;
             clearEditor();
 
-            textBox_Editor_SeachLogName.Text = logItem0.name;
             var searchKey1 = logItem0.epgSearchKeyInfoS;
-            checkBox_Editor_SearchLogName.IsChecked = (logItem0.name == searchKey1.andKey);
             textBox_Editor_AndKey.Text = searchKey1.andKey;
             textBox_Editor_NotKey.Text = searchKey1.notKey;
             checkBox_Editor_regExpFlag.IsChecked = (searchKey1.regExpFlag == 1);
@@ -513,6 +512,11 @@ namespace EpgTimer.UserCtrlView
                 }
             }
             checkBox_Editor_notContent.IsChecked = (searchKey1.notContetFlag == 1);
+
+            // 検索ワードとジャンルから作られる名前と比べるので、それらをセットした後で行う
+            checkBox_Editor_SearchLogName.IsChecked = (logItem0.name == searchKey1.andKey || logItem0.name == getDefaultSearchLogName());
+            textBox_Editor_SeachLogName.Text = logItem0.name;
+            updateSearchLogName();
 
             foreach (var item in _serviceList_Tere.Concat(_serviceList_BS).Concat(_serviceList_CS).Concat(_serviceList_1seg).Concat(_serviceList_Other))
             {
@@ -641,6 +645,47 @@ namespace EpgTimer.UserCtrlView
             comboBox_Editor_Filter_Genre.SelectedItem = null;
 
             _isSearchLogItemEdited = false;
+        }
+
+        /// <summary>
+        /// 検索ワードが無く、ジャンルだけが指定されているか
+        /// </summary>
+        bool isGenreOnly()
+        {
+            return string.IsNullOrWhiteSpace(textBox_Editor_AndKey.Text) && 0 < _contentKindInfoList.Count;
+        }
+
+        /// <summary>
+        /// 検索ログ名の既定値。検索ワード、またはジャンルだけの時は「[ジャンル名]」
+        /// </summary>
+        string getDefaultSearchLogName()
+        {
+            if (!isGenreOnly()) { return textBox_Editor_AndKey.Text; }
+            //
+            EpgSearchKeyInfo searchKey1 = new EpgSearchKeyInfo()
+            {
+                contentList = _contentKindInfoList.Select(x1 => x1.Data).ToList(),
+                notContetFlag = (byte)(checkBox_Editor_notContent.IsChecked == true ? 1 : 0)
+            };
+            string name1 = CommonManager.ConvertJyanruText(searchKey1);
+            if (DB_SearchLog.NAME_MAXLENGTH < name1.Length)
+            {
+                // ジャンルが多いとDBの列に入りきらず、保存できなくなる
+                name1 = name1.Substring(0, DB_SearchLog.NAME_MAXLENGTH - 2) + "…]";
+            }
+            return name1;
+        }
+
+        /// <summary>
+        /// 「検索ワードを使用」（ジャンルだけの時は「ジャンルを使用」）がチェックされていれば、検索ログ名を既定値にする
+        /// </summary>
+        void updateSearchLogName()
+        {
+            checkBox_Editor_SearchLogName.Content = isGenreOnly() ? "ジャンルを使用" : "検索ワードを使用";
+            if (checkBox_Editor_SearchLogName.IsChecked == true)
+            {
+                textBox_Editor_SeachLogName.Text = getDefaultSearchLogName();
+            }
         }
 
         void deleteSelectedItem_Editor_Content()
@@ -2080,7 +2125,7 @@ namespace EpgTimer.UserCtrlView
             textBox_Editor_SeachLogName.IsEnabled = false;
             if (textBox_Editor_AndKey != null)
             {
-                textBox_Editor_SeachLogName.Text = textBox_Editor_AndKey.Text;
+                updateSearchLogName();
             }
         }
 
@@ -2091,10 +2136,13 @@ namespace EpgTimer.UserCtrlView
 
         private void textBox_Editor_AndKey_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (checkBox_Editor_SearchLogName.IsChecked == true)
-            {
-                textBox_Editor_SeachLogName.Text = textBox_Editor_AndKey.Text;
-            }
+            updateSearchLogName();
+            _isSearchLogItemEdited = true;
+        }
+
+        private void checkBox_Editor_notContent_Click(object sender, RoutedEventArgs e)
+        {
+            updateSearchLogName();
             _isSearchLogItemEdited = true;
         }
 

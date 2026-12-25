@@ -73,7 +73,7 @@
                                         <StackPanel DockPanel.Dock="top" Orientation="Horizontal" Background="#EEEEEE" Height="25">
                                             <Label  Width="100" Padding="5,0,0,0" VerticalContentAlignment="Center">ジャンル</Label>
                                             <Border Background="WhiteSmoke" Margin="0,5,0,0" Width="75">
-                                                <CheckBox x:Name="checkBox_Editor_notContent"  Margin="2" Content="NOT扱い" Click="checkBox_Editor_Click"/>
+                                                <CheckBox x:Name="checkBox_Editor_notContent"  Margin="2" Content="NOT扱い" Click="checkBox_Editor_notContent_Click"/>
                                             </Border>
                                         </StackPanel>
                                         <ComboBox DockPanel.Dock="Top" x:Name="comboBox_Editor_Content" DropDownClosed="comboBox_Editor_Content_DropDownClosed" />

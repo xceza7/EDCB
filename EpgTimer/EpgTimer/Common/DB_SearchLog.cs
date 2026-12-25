@@ -31,6 +31,7 @@ namespace EpgTimer.Common
         public const string TABLE_NAME = "searchLog";
         const string TABLE_NAME_ABBR = "sl";
 
+        public const int NAME_MAXLENGTH = 100;
         public const string COLUMN_lastUpdate = "lastUpdate", COLUMN_name = "name",
             COLUMN_EpgSearchKeyInfoID = "EpgSearchKeyInfoID", COLUMN_tabID = "tabID",
             COLUMN_listOrder = "listOrder";
@@ -610,7 +611,7 @@ namespace EpgTimer.Common
             cmd0.CommandText = "CREATE TABLE [dbo].[" + TABLE_NAME + "](" +
                 "[" + COLUMN_ID + "] [bigint] IDENTITY(1,1) NOT NULL," +
                 "[" + COLUMN_lastUpdate + "] [datetime] NOT NULL," +
-                "[" + COLUMN_name + "] [nvarchar](100) NOT NULL," +
+                "[" + COLUMN_name + "] [nvarchar](" + NAME_MAXLENGTH + ") NOT NULL," +
                 "[" + COLUMN_EpgSearchKeyInfoID + "] [bigint] NOT NULL," +
                 "[" + COLUMN_tabID + "] [bigint] NOT NULL," +
                 "[" + COLUMN_listOrder + "] [int] NOT NULL," +
