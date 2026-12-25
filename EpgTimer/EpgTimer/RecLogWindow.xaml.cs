@@ -100,7 +100,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(reserveData0.Title, _selectedRecLogItem, includeSimilarTitles: true);
+                search(reserveData0.Title, _selectedRecLogItem, includeSimilarTitles: true, description0: getDescription(_selectedRecLogItem));
             }
             else
             {
@@ -131,7 +131,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(epgEventInfo0.ShortInfo.event_name, _selectedRecLogItem, epgEventInfo0.ContentInfo, true);
+                search(epgEventInfo0.ShortInfo.event_name, _selectedRecLogItem, epgEventInfo0.ContentInfo, true, epgEventInfo0.ShortInfo.text_char);
             }
             else
             {
@@ -161,7 +161,7 @@ namespace EpgTimer
                             break;
                     }
                 }
-                search(recFileInfo0.Title, _selectedRecLogItem, includeSimilarTitles: true);
+                search(recFileInfo0.Title, _selectedRecLogItem, includeSimilarTitles: true, description0: getDescription(_selectedRecLogItem));
             }
             else
             {
@@ -172,10 +172,14 @@ namespace EpgTimer
 
         /// <param name="includeSimilarTitles">
         /// trueの時は、キーワード検索の結果に、タイトルの表記ゆれを吸収して同じ番組とみなせる録画ログを加える。
+        /// 番組名が似ているだけの録画は、別の回のこともあるので、見出しを付けて、結果の下に分けて表示する。
         /// searchWord0が番組のタイトルそのものの時に指定する（利用者が入力したキーワードでは指定しない）。
         /// </param>
-        void search(string searchWord0, RecLogItem selectedRecLogItem = null, EpgContentInfo epgContentInfo0 = null, bool includeSimilarTitles = false)
+        /// <param name="description0">番組の説明。番組名が書き換えられた再放送を見つけるために使う。分からなければnull</param>
+        void search(string searchWord0, RecLogItem selectedRecLogItem = null, EpgContentInfo epgContentInfo0 = null, bool includeSimilarTitles = false,
+            string description0 = null)
         {
+            List<RecLogItem> possibleItems1 = new List<RecLogItem>();
             string selectedItem1 = null;
             string searchWord1 = trimKeyword(searchWord0);
             int limit1 = Settings.Instance.RecLogWindow_SearchResultLimit;
@@ -184,7 +188,7 @@ namespace EpgTimer
             {
                 // キーワード検索では、検索語がつながった形（「…ー選」など）だと、
                 // 「選」の有無や前後の空白が違うだけの同じ番組が見つからないため
-                List<RecLogItem> similarItems1 = _mainWindow.recLogView.db_RecLog.searchSimilarTitle(searchWord0, epgContentInfo0, limit1);
+                List<RecLogItem> similarItems1 = _mainWindow.recLogView.db_RecLog.searchSimilarTitle(searchWord0, description0, epgContentInfo0, limit1, out possibleItems1);
                 foreach (RecLogItem similarItem1 in similarItems1)
                 {
                     if (!_resultList.Exists(x1 => x1.ID == similarItem1.ID))
@@ -197,14 +201,14 @@ namespace EpgTimer
                 {
                     _resultList.RemoveRange(limit1, _resultList.Count - limit1);
                 }
+                possibleItems1.RemoveAll(x1 => _resultList.Exists(x2 => x2.ID == x1.ID));
             }
             List<string> lines1 = new List<string>();
             if (0 < _resultList.Count)
             {
                 foreach (RecLogItem item in _resultList)
                 {
-                    string line1 = "[" + item.recodeStatus_Abbr + "]" + "[’" + item.epgEventInfoR.start_time.ToString("yy/MM/dd") + "] " +
-                        item.epgEventInfoR.ShortInfo.event_name;
+                    string line1 = getLine(item);
                     if (selectedRecLogItem != null && selectedRecLogItem.ID == item.ID)
                     {
                         selectedItem1 = line1;
@@ -231,6 +235,38 @@ namespace EpgTimer
             }
             textBox.Text = searchWord1;
             drawText(lines1);
+            addPossibleItems(possibleItems1);
+        }
+
+        /// <summary>
+        /// 番組名が似ている録画を、見出しを付けて、検索結果の下に加える
+        /// </summary>
+        void addPossibleItems(List<RecLogItem> items0)
+        {
+            if (items0.Count == 0) { return; }
+            richTextBox.Document.Blocks.Add(
+                new Paragraph(new Run("▼ 番組名が似ている録画（別の回のこともあります）"))
+                {
+                    Foreground = Brushes.Firebrick
+                });
+            foreach (RecLogItem item1 in items0)
+            {
+                richTextBox.Document.Blocks.Add(new Paragraph(new Run(getLine(item1))) { Background = _background });
+            }
+        }
+
+        static string getLine(RecLogItem item0)
+        {
+            return "[" + item0.recodeStatus_Abbr + "]" + "[’" + item0.epgEventInfoR.start_time.ToString("yy/MM/dd") + "] " +
+                item0.epgEventInfoR.ShortInfo.event_name;
+        }
+
+        /// <summary>
+        /// 録画ログに保存してある、番組の説明。無ければnull
+        /// </summary>
+        static string getDescription(RecLogItem item0)
+        {
+            return (item0 == null || item0.epgEventInfoR == null || item0.epgEventInfoR.ShortInfo == null) ? null : item0.epgEventInfoR.ShortInfo.text_char;
         }
 
         /// <summary>

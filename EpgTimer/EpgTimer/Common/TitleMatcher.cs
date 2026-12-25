@@ -106,6 +106,8 @@ namespace EpgTimer.Common
         const int MinSeriesLength = 4;
         // 再放送らしいかを比べる時の、最初の語を除いた残りの最小の長さ
         const int MinRerunRestLength = 6;
+        // 番組の説明が同じことを根拠にする時の、説明の最小の長さ（短いものは、別の放送でも同じ文になりやすい）
+        const int MinDescriptionLength = 40;
 
         static readonly Regex rgxSpaces = new Regex(@"\s+", RegexOptions.Compiled);
 
@@ -300,6 +302,76 @@ namespace EpgTimer.Common
         {
             if (!query0.IsRerun || !query0.IsComparable || !recorded0.IsComparable) { return 0; }
             if (query0.SeriesTokens[0] != recorded0.SeriesTokens[0]) { return 0; }
+            return getRestSimilarity(query0, recorded0);
+        }
+
+        /// <summary>
+        /// 番組名が書き換えられた再放送(query0)が、録画済みの番組(recorded0)と同じ番組か。
+        /// 番組名が似ていて(GetRerunSimilarityと同じ基準)、番組の説明も同じなら、同じ番組とみなす。
+        /// 説明だけでは判断しない（毎回同じ説明の番組や、全ての回で説明が同じシリーズがあるため）。
+        /// 再放送の印が無くても、「番組名選」「番組名 選 題名」のように「選」が付いたものは、再放送として扱う
+        /// </summary>
+        public static bool IsSameRerun(TitleKey query0, string queryDescription0, TitleKey recorded0, string recordedDescription0)
+        {
+            if (!IsRerunOrSelection(query0) || !query0.IsComparable || !recorded0.IsComparable) { return false; }
+            if (trimDecoration(query0.SeriesTokens[0]) != trimDecoration(recorded0.SeriesTokens[0])) { return false; }
+            if (getRestSimilarity(query0, recorded0) < MinRerunSimilarity) { return false; }
+            string description1 = normalizeDescription(queryDescription0);
+            return MinDescriptionLength <= description1.Length && description1 == normalizeDescription(recordedDescription0);
+        }
+
+        /// <summary>
+        /// どちらかが再放送（「選」が付いたものを含む）の時の、番組名の類似度(0〜1)。基準はGetRerunSimilarityと同じで、
+        /// どちらの側から比べても同じ値になる。録画ログの検索で、似ている録画を候補として見せるために使う
+        /// </summary>
+        public static double GetMutualRerunSimilarity(TitleKey a0, TitleKey b0)
+        {
+            if (!a0.IsComparable || !b0.IsComparable) { return 0; }
+            if (!IsRerunOrSelection(a0) && !IsRerunOrSelection(b0)) { return 0; }
+            if (trimDecoration(a0.SeriesTokens[0]) != trimDecoration(b0.SeriesTokens[0])) { return 0; }
+            return getRestSimilarity(a0, b0);
+        }
+
+        /// <summary>
+        /// 再放送の印か、番組名に続く「選」（「番組名選」「番組名 選 題名」）が付いているか
+        /// </summary>
+        public static bool IsRerunOrSelection(TitleKey key0)
+        {
+            return key0.IsRerun || key0.HasDecoration
+                || (0 < key0.SeriesTokens.Count && trimDecoration(key0.SeriesTokens[0]) != key0.SeriesTokens[0]);
+        }
+
+        /// <summary>
+        /// 最初の語の末尾に付いた「選」（「番組名選」）を除く
+        /// </summary>
+        static string trimDecoration(string token0)
+        {
+            return (MinSeriesLength < token0.Length && token0.EndsWith(DecorationToken, StringComparison.Ordinal))
+                ? token0.Substring(0, token0.Length - DecorationToken.Length) : token0;
+        }
+
+        /// <summary>
+        /// 番組の説明を、空白・記号・全角半角の違いを無視して比べられる形にする
+        /// </summary>
+        static string normalizeDescription(string description0)
+        {
+            string s1 = description0 ?? string.Empty;
+            try
+            {
+                s1 = s1.Normalize(NormalizationForm.FormKC);
+            }
+            catch (ArgumentException)
+            {
+                // 不正なUnicodeの時は、そのまま続ける
+            }
+            return compact(s1);
+        }
+
+        /// <summary>
+        /// 最初の語を除いた、残りの部分の類似度(0〜1)。話数・番号などから別の回と分かる時は0
+        /// </summary>
+        static double getRestSimilarity(TitleKey query0, TitleKey recorded0)
+        {
             if (query0.Part != null && recorded0.Part != null && query0.Part != recorded0.Part) { return 0; }
             if (query0.Year != null && recorded0.Year != null && query0.Year != recorded0.Year) { return 0; }
             if (query0.Episode != null && recorded0.Episode != null && query0.Episode != recorded0.Episode) { return 0; }

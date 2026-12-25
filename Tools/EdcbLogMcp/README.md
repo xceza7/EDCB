@@ -175,7 +175,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 ### rec_log_check
 
-番組名から、EpgTimer の「番組名を録画ログ検索」(TitleMatcher)が「同じ番組」とみなす録画ログを返す。
+番組名から、EpgTimer の「番組名を録画ログ検索」(TitleMatcher)が「同じ番組」とみなす録画ログを返す。番組名だけで判定し、番組の説明も使う判定(番組名が書き換えられた再放送)は含まない。
 
 | 引数 | 内容 |
 |---|---|
@@ -236,6 +236,8 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 | `show` | `found`=状態が付くものだけ(既定)、`notFound`=記録なしのままのもの、`all`=全て |
 | `broadcast` | `search_log_list` と同じ(既定 `notEnded`) |
 | `limit` / `offset` | 1〜200(既定100) / 既定0 |
+
+番組名が書き換えられた再放送(`[再]`、または番組名に「選」が付いたもの)は、番組名が似ていて、番組の説明も同じ(40文字以上)録画があれば、同じ番組とみなす。
 
 返す値: `judged`(判定した件数)、`found`、`notFound`、`foundByStatus`、`results`(`id` `start` `title` `status` `recLog`(根拠の録画))。
 
@@ -307,8 +309,8 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 
 - 判定の本体は、EpgTimer と同じ `TitleMatcher.cs`。EpgTimer(.NET Framework)と、このプログラム(.NET 10)で、実際の録画ログの番組名による、分解結果と判定結果が同じことを、確認してある。
 - EpgTimer の「番組名を録画ログ検索」も、TitleMatcher だけで判定する(録画ログの SQL 検索は使わない)。
-- 録画ログの一覧(状態・放送日時・番組名・ジャンル)は、最初に1回だけ読み、60秒間、保持する。
-- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。**
+- 録画ログの一覧(状態・放送日時・番組名・ジャンル・番組の説明)は、最初に1回だけ読み、60秒間、保持する。
+- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。`FindSame` か `FindSameRerun` の条件を変えたら、`RecordedCheckTools.cs` の `JudgeAsync` も合わせる。**
 - `Common.cs` の `RecStatus` の値は、EpgTimer の `RecLogItem.RecodeStatuses` と同じ(DB にそのまま保存されている値)。
 
 ## 返す情報(個人の記録)

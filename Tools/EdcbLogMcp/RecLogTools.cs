@@ -21,6 +21,8 @@ namespace EdcbLogMcp
         public string Title;
         public int[] Genre;
         public TitleKey Key;
+        /// <summary>番組の説明(ShortInfo)。番組名が書き換えられた再放送の判定だけに使う</summary>
+        public string Description;
     }
 
     /// <summary>
@@ -46,7 +48,7 @@ namespace EdcbLogMcp
                 {
                     // コメント・録画ファイルのパスは読まない
                     _entries = await _db.QueryAsync(
-                        "SELECT rl.ID, rl.recodeStatus, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo " +
+                        "SELECT rl.ID, rl.recodeStatus, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char " +
                         "FROM recLog rl INNER JOIN EpgEventInfo eei ON rl.epgEventInfoID = eei.ID " +
                         "ORDER BY eei.start_time DESC",
                         r =>
@@ -60,6 +62,7 @@ namespace EdcbLogMcp
                                 Title = title,
                                 Genre = Genre.ParseLevel1(r.GetValue(4)),
                                 Key = TitleMatcher.Parse(title),
+                                Description = r.IsDBNull(5) ? string.Empty : r.GetString(5),
                             };
                         }, ct).ConfigureAwait(false);
                     _loadedAt = DateTime.UtcNow;
@@ -95,6 +98,7 @@ namespace EdcbLogMcp
         [Description("録画済み判定の確認。番組名から、EpgTimerの「番組名を録画ログ検索」(TitleMatcherによる、表記ゆれを吸収した判定)が、" +
                      "録画ログのどの番組と「同じ番組」とみなすかを返す。判定が正しいかを人間やAIが点検するための道具で、何も書き込まない。" +
                      "matches=同じ番組とみなされたもの(新しい順)。similarButDifferent=番組名が近いのに別の回とみなされたもの(誤って別の回とされていないかの点検用)。" +
+                     "番組名だけで判定する。番組の説明も使う判定(番組名が書き換えられた再放送)は含まない。" +
                      "検索ログの番組が録画済みかを調べる時は、ボタンと同じ対象を判定する search_log_check_recorded を使う。")]
         public async Task<string> RecLogCheck(
             [Description("確認する番組名(EPGの番組名そのまま。[新][字]などの記号も付けたままでよい)")] string title,

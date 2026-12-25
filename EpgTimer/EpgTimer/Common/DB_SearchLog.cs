@@ -181,6 +181,7 @@ namespace EpgTimer.Common
         /// <summary>
         /// 検索結果の番組と同じ番組が録画ログにあれば、その状態を検索結果の状態にする(メモリ上のみ)。
         /// 対象は、チェックしていない、状態が無い番組だけ。
+        /// 番組名が書き換えられた再放送は、番組名が似ていて、番組の説明も同じ録画済みの番組があれば、同じ番組とする。
         /// 同じ番組が無くても、再放送で、番組名が似ている録画済みの番組があれば、「録画済みの可能性あり」の印を付ける(状態は変えない)
         /// </summary>
         /// <param name="isReserveIgnored0">同じ番組名の別の放送の「予約済み」「無効登録」を、根拠にしない。
@@ -231,7 +232,9 @@ namespace EpgTimer.Common
                                         || x1.Status == RecLogItem.RecodeStatuses.無効登録);
                                 }
                             }
-                            TitleIndexEntry entry1 = TitleMatcher.FindSame(key1, item1.epgEventInfoR.ContentInfo, titleIndex1);
+                            string description1 = item1.epgEventInfoR.ShortInfo == null ? null : item1.epgEventInfoR.ShortInfo.text_char;
+                            TitleIndexEntry entry1 = TitleMatcher.FindSame(key1, item1.epgEventInfoR.ContentInfo, titleIndex1)
+                                ?? TitleMatcher.FindSameRerun(key1, description1, item1.epgEventInfoR.ContentInfo, titleIndex1);
                             if (entry1 == null)
                             {
                                 item1.similarRecorded = TitleMatcher.FindSimilarRerun(key1, item1.epgEventInfoR.ContentInfo, titleIndex1);

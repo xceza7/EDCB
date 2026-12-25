@@ -15,7 +15,7 @@ namespace EdcbLogMcp
     /// 「検索ログ」の「番組名を録画ログ検索」ボタンと同じ判定を行う(状態列は書き換えない)。
     /// その判定などを使って、確認の要らない番組を「チェック済み」にすることもできる。
     /// 手順は EpgTimer の DB_SearchLog.searchTitleByRecLog と同じ: 録画ログの番組名と、
-    /// 表記ゆれを吸収した照合(TitleMatcher)をする。
+    /// 表記ゆれを吸収した照合(TitleMatcher)をする。番組名が書き換えられた再放送は、番組の説明も使って照合する。
     /// </summary>
     [McpServerToolType]
     public sealed class RecordedCheckTools
@@ -36,6 +36,7 @@ namespace EdcbLogMcp
             public DateTime Start;
             public string Title;
             public int[] Genre;
+            public string Description;
         }
 
         sealed class Found
@@ -61,6 +62,14 @@ namespace EdcbLogMcp
                     (x.Status & (int)Status.SearchLogTargets) != 0 &&
                     Genre.IsMatch(target.Genre, x.Genre) &&
                     TitleMatcher.IsSame(key, x.Key));
+                // 無ければ、TitleMatcher.FindSameRerun と同じ条件(TitleIndex.cs)
+                if (e == null && TitleMatcher.IsRerunOrSelection(key))
+                {
+                    e = index.FirstOrDefault(x =>
+                        (x.Status == (int)RecStatus.録画完了 || x.Status == (int)RecStatus.視聴済み) &&
+                        Genre.IsMatch(target.Genre, x.Genre) &&
+                        TitleMatcher.IsSameRerun(key, target.Description, x.Key, x.Description));
+                }
                 if (e != null)
                 {
                     found[target.Id] = new Found { RecLogId = e.Id, Status = e.Status, Start = e.Start, Title = e.Title };
@@ -115,7 +124,7 @@ namespace EdcbLogMcp
                     parameters.Add(new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId.Value });
                 }
                 List<Candidate> candidates = await _db.QueryAsync(
-                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, slr.searchLogID, sl.name, slr.recodeStatus " +
+                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, slr.searchLogID, sl.name, slr.recodeStatus, eei.ShortInfo_text_char " +
                     "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID " +
                     "INNER JOIN searchLog sl ON slr.searchLogID = sl.ID " +
                     "WHERE slr.confirmed = 0 AND " + SearchLogTools.NotYetEnded + logFilter +
@@ -128,6 +137,7 @@ namespace EdcbLogMcp
                             Start = r.GetDateTime(1),
                             Title = r.IsDBNull(2) ? string.Empty : r.GetString(2),
                             Genre = Genre.ParseLevel1(r.GetValue(3)),
+                            Description = r.IsDBNull(7) ? string.Empty : r.GetString(7),
                         },
                         SearchLogId = Convert.ToInt64(r.GetValue(4)),
                         SearchLogName = r.IsDBNull(5) ? null : r.GetString(5),
@@ -202,7 +212,7 @@ namespace EdcbLogMcp
                 if (broadcastError != null) { return Out.Error(broadcastError); }
 
                 List<Target> targets = await _db.QueryAsync(
-                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo " +
+                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char " +
                     "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID " +
                     "WHERE slr.searchLogID = @logId AND slr.confirmed = 0 AND slr.recodeStatus = 0" +
                     (broadcastFilter == null ? "" : " AND " + broadcastFilter) +
@@ -213,6 +223,7 @@ namespace EdcbLogMcp
                         Start = r.GetDateTime(1),
                         Title = r.IsDBNull(2) ? string.Empty : r.GetString(2),
                         Genre = Genre.ParseLevel1(r.GetValue(3)),
+                        Description = r.IsDBNull(4) ? string.Empty : r.GetString(4),
                     }, ct,
                     new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId },
                     SearchLogTools.NowParameter()).ConfigureAwait(false);
