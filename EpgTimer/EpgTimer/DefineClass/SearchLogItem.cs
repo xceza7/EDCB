@@ -224,11 +224,11 @@ namespace EpgTimer.DefineClass
         }
 
         /// <summary>
-        /// 検索ワードを除去
+        /// Notワードから、検索ワードを除去
         /// </summary>
-        public void removeAndkeyFromNotWords()
+        public void removeAndkeyFromNotWords(IEnumerable<SearchLogNotWordItem> notWordItems0)
         {
-            foreach (var nwItem1 in _notWordItems)
+            foreach (var nwItem1 in notWordItems0)
             {
                 if (nwItem1.isFilteringByGanre) { continue; }
                 //
@@ -659,6 +659,11 @@ namespace EpgTimer.DefineClass
 
         #region - Method -
         #endregion
+
+        public SearchLogNotWordItem clone()
+        {
+            return (SearchLogNotWordItem)MemberwiseClone();
+        }
 
         #region - Property -
         #endregion

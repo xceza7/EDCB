@@ -40,6 +40,11 @@ namespace EpgTimer.UserCtrlView
         /// </summary>
         SearchLogNotWordItem _notWordItem = null;
         /// <summary>
+        /// 編集を始めた時の、検索ログの内容。「検索」を押すと、編集中の条件が検索ログに入るので、キャンセルされたら元に戻す
+        /// </summary>
+        LogItemBackup _logItem_BeforeEdit = null;
+        bool _isSearchedInEditor = false;
+        /// <summary>
         /// ListView.ItemsSource
         /// </summary>
         ObservableCollection<SearchLogNotWordItem> _notWordItems = new ObservableCollection<SearchLogNotWordItem>();
@@ -562,8 +567,9 @@ namespace EpgTimer.UserCtrlView
             _notWordItems.Clear();
             foreach (var item in logItem0.notWordItems_Get())
             {
-                _notWordItems.Add(item);
+                _notWordItems.Add(item.clone());    // キャンセルできるよう、「検索」や「更新」を押すまで、元のNotワードは変えない
             }
+            keepLogItem_BeforeEdit(logItem0);
 
             if (isShowEditor0)
             {
@@ -653,11 +659,43 @@ namespace EpgTimer.UserCtrlView
             radioButton_free_1.IsChecked = true;
 
             restoreNotWordEditor();
+            _notWordItem = null;
             _notWordItems.Clear();
             textBox_Edit_NotWord.Text = null;
             comboBox_Editor_Filter_Genre.SelectedItem = null;
 
             _isSearchLogItemEdited = false;
+        }
+
+        void keepLogItem_BeforeEdit(SearchLogItem logItem0)
+        {
+            _isSearchedInEditor = false;
+            _logItem_BeforeEdit = new LogItemBackup()
+            {
+                epgSearchKeyInfoS = logItem0.epgSearchKeyInfoS,
+                lastUpdate = logItem0.lastUpdate,
+                notWordItems = logItem0.notWordItems_Get().ToList(),
+                resultItems = logItem0.resultItems.ToList()
+            };
+        }
+
+        /// <summary>
+        /// 編集中に「検索」を押していても、検索ログを、編集を始めた時の条件と検索結果に戻す
+        /// </summary>
+        void restoreLogItem_BeforeEdit(SearchLogItem logItem0)
+        {
+            if (!_isSearchedInEditor || _logItem_BeforeEdit == null) { return; }
+            //
+            _isSearchedInEditor = false;
+            logItem0.epgSearchKeyInfoS = _logItem_BeforeEdit.epgSearchKeyInfoS;
+            logItem0.lastUpdate = _logItem_BeforeEdit.lastUpdate;
+            logItem0.notWordItem_Replace(_logItem_BeforeEdit.notWordItems);
+            logItem0.resultItems.Clear();
+            foreach (var item in _logItem_BeforeEdit.resultItems)
+            {
+                item.epgSearchKeyInfo = logItem0.epgSearchKeyInfoS;
+                logItem0.resultItems.Add(item);
+            }
         }
 
         /// <summary>
@@ -951,7 +989,11 @@ namespace EpgTimer.UserCtrlView
             changeVisibility_Resutltems();
         }
 
-        void search_AddNotWord(List<SearchLogItem> searchLogItems0)
+        /// <summary>
+        /// Notワードを追加した検索ログを検索し直して、検索結果を表示する
+        /// </summary>
+        /// <param name="isSave0">DBに保存する。編集中の検索ログは、「追加」「更新」が押された時に保存するので、falseにする</param>
+        void search_AddNotWord(List<SearchLogItem> searchLogItems0, bool isSave0)
         {
             if (searchLogItems0.Count == 0) { return; }     // 追加できたNotWordが無い
             //
@@ -971,13 +1013,20 @@ namespace EpgTimer.UserCtrlView
             }
             judgeRecorded(searchLogItems0);
             CommonManager.CmdErrMsgTypical(err1, "検索");   // 失敗した検索ログがあれば、1回だけ知らせる
-            saveSearchLogItems(searchLogItems0);
+            if (isSave0)
+            {
+                saveSearchLogItems(searchLogItems0);
+            }
             Dispatcher.BeginInvoke(new Action(() => {
                 listView_Result.ItemsSource = _searchLogResultItems = searchLogResultItems1;
                 changeVisibility_Resutltems();
             }));
         }
 
+        /// <summary>
+        /// 検索ログにNotワードを追加する。画面の一覧も書き換えるので、画面のスレッドで呼ぶ。
+        /// 編集中の検索ログに追加した時は、「追加」「更新」が押されるまで、DBに保存しない
+        /// </summary>
         void addNotWord(ref List<SearchLogItem> searchLogItems0, SearchLogResultItem resultItem0, string notWord0, bool isTitleOnly0)
         {
             SearchLogNotWordItem notWordItem1;
@@ -985,8 +1034,9 @@ namespace EpgTimer.UserCtrlView
             {
                 if (logItem_Edit.addNotWord(out notWordItem1, notWord0, isTitleOnly0))
                 {
+                    _isSearchedInEditor = true;     // キャンセルされたら、編集を始めた時に戻す
                     addLog("編集中の「" + logItem_Edit.name + "」にNotWord「" + notWordItem1.word + "」を追加");
-                    add2NotWordItems(notWordItem1);
+                    add2NotWordItems(notWordItem1.clone());
                     if (searchLogItems0.Count == 0)
                     {
                         searchLogItems0.Add(logItem_Edit);
@@ -1003,11 +1053,11 @@ namespace EpgTimer.UserCtrlView
                     {
                         searchLogItems0.Add(logItem1);
                     }
+                    if (0 < notWordItem1.searchLogID)
+                    {
+                        db_SearchLog.insertNotWordItem(notWordItem1);
+                    }
                 }
-            }
-            if (notWordItem1 != null && 0 < notWordItem1.searchLogID)
-            {
-                db_SearchLog.insertNotWordItem(notWordItem1);
             }
         }
 
@@ -1045,6 +1095,7 @@ namespace EpgTimer.UserCtrlView
         {
             if (notWordItem0 == null) { return; }
             //
+            cancelEditNotWordItem();
             _notWordItem = notWordItem0;
             if (_notWordItem.isFilteringByGanre)
             {
@@ -1056,6 +1107,19 @@ namespace EpgTimer.UserCtrlView
             }
             _notWordItems.Remove(notWordItem0);
             _isSearchLogItemEdited = true;
+        }
+
+        /// <summary>
+        /// 編集するために一覧から外したNotワードを、「追加」が押されないまま他の操作に移る時に、元のまま一覧に戻す
+        /// </summary>
+        void cancelEditNotWordItem()
+        {
+            if (_notWordItem == null) { return; }
+            //
+            add2NotWordItems(_notWordItem);
+            _notWordItem = null;
+            textBox_Edit_NotWord.Text = null;
+            comboBox_Editor_Filter_Genre.SelectedItem = null;
         }
 
         EpgSearchKeyInfoS getEpgSearchKeyInfoFromEditor(long epgSearchKeyInfoID0)
@@ -1492,12 +1556,20 @@ namespace EpgTimer.UserCtrlView
             logItem_Edit1.name = textBox_Editor_SeachLogName.Text;
             EpgSearchKeyInfoS epgSearchKeyInfoS1 = getEpgSearchKeyInfoFromEditor(logItem_Edit1.epgSearchKeyInfoS.ID);
             logItem_Edit1.epgSearchKeyInfoS = epgSearchKeyInfoS1;
+            cancelEditNotWordItem();
             logItem_Edit1.notWordItem_Replace(_notWordItems);
             //
-            if (!_searchLogItems.Contains(logItem_Edit1))
+            int index1 = _searchLogItems.IndexOf(logItem_Edit1);
+            if (index1 < 0)
             {
                 _searchLogItems.Add(logItem_Edit1);
                 logItem_Edit1.listOrder = _searchLogItems.Count;
+            }
+            else if (!ReferenceEquals(_searchLogItems[index1], logItem_Edit1))
+            {
+                // 編集中に別のタブを見て戻ると、一覧はDBから読み直されている。古いまま残さないよう、編集したものに入れ替える
+                logItem_Edit1.listOrder = _searchLogItems[index1].listOrder;
+                _searchLogItems[index1] = logItem_Edit1;
             }
 
             if (_isSearchLogItemEdited)
@@ -1693,6 +1765,10 @@ namespace EpgTimer.UserCtrlView
             if (!_isSearchLogItemEdited
                 || MessageBox.Show("変更は保存されません。よろしいですか？", "確認", MessageBoxButton.OKCancel, MessageBoxImage.Exclamation, MessageBoxResult.OK) == MessageBoxResult.OK)
             {
+                if (logItem_Edit != null && !_isAddingNew)
+                {
+                    restoreLogItem_BeforeEdit(logItem_Edit);
+                }
                 logItem_Edit = null;
                 showEditor(false);
                 clearEditor();
@@ -1706,7 +1782,8 @@ namespace EpgTimer.UserCtrlView
                 logItem_Edit = new SearchLogItem(tabInfo.ID);
             }
             logItem_Edit.epgSearchKeyInfoS = getEpgSearchKeyInfoFromEditor(logItem_Edit.epgSearchKeyInfoS.ID);
-            logItem_Edit.notWordItem_Replace(_notWordItems);
+            logItem_Edit.notWordItem_Replace(_notWordItems.Select(x1 => x1.clone()).ToList());
+            _isSearchedInEditor = true;
             CommonManager.CmdErrMsgTypical(search(logItem_Edit), "検索");
             db_SearchLog.update_RecodeStatus(logItem_Edit, false);
             List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>() { logItem_Edit };
@@ -2301,18 +2378,21 @@ namespace EpgTimer.UserCtrlView
 
         private void menu_Result_NotWord_Click(object sender, RoutedEventArgs e)
         {
-            List<SearchLogResultItem> results1 = new List<SearchLogResultItem>();
-            foreach (SearchLogResultItem item1 in listView_Result.SelectedItems) {
-                results1.Add(item1);
+            List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>();
+            foreach (SearchLogResultItem item1 in listView_Result.SelectedItems.Cast<SearchLogResultItem>().ToList())
+            {
+                string title1 = RecLogWindow.trimKeyword(item1.tvProgramTitle);
+                addNotWord(ref searchLogItems1, item1, title1, true);
             }
-            Task.Run(() => {
-                List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>();
-                foreach (SearchLogResultItem item1 in results1) {
-                    string title1 = RecLogWindow.trimKeyword(item1.tvProgramTitle);
-                    addNotWord(ref searchLogItems1, item1, title1, true);
-                }
-                search_AddNotWord(searchLogItems1);
-            });
+            if (logItem_Edit != null)
+            {
+                // 裏で検索すると、その間に「更新」や「キャンセル」を押せてしまうので、「検索」ボタンと同じく、終わるまで待つ
+                search_AddNotWord(searchLogItems1, false);
+            }
+            else
+            {
+                Task.Run(() => search_AddNotWord(searchLogItems1, true));
+            }
         }
 
         private void menu_Epg_NotWard_Click(object sender, RoutedEventArgs e)
@@ -2323,7 +2403,7 @@ namespace EpgTimer.UserCtrlView
             SearchLogResultItem resultItem1 = (SearchLogResultItem)listView_Result.SelectedItem;
             List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>();
             addNotWord(ref searchLogItems1, resultItem1, text1, false);
-            search_AddNotWord(searchLogItems1);
+            search_AddNotWord(searchLogItems1, logItem_Edit == null);
         }
 
         private void menu_Edit_NotWord_Border_Maximize_Click(object sender, RoutedEventArgs e)
@@ -2586,10 +2666,11 @@ namespace EpgTimer.UserCtrlView
         {
             if (logItem_Edit == null) { return; }   // 新規追加で、まだ検索していない
             //
-            logItem_Edit.removeAndkeyFromNotWords();
+            List<SearchLogNotWordItem> notWordItemList1 = _notWordItems.ToList();
+            logItem_Edit.removeAndkeyFromNotWords(notWordItemList1);
             //
             _notWordItems.Clear();
-            foreach (var item in logItem_Edit.notWordItems_Get())
+            foreach (var item in notWordItemList1)
             {
                 _notWordItems.Add(item);
             }
@@ -2598,6 +2679,14 @@ namespace EpgTimer.UserCtrlView
 
         #region - Inner Class -
         #endregion
+
+        class LogItemBackup
+        {
+            public EpgSearchKeyInfoS epgSearchKeyInfoS;
+            public DateTime lastUpdate;
+            public List<SearchLogNotWordItem> notWordItems;
+            public List<SearchLogResultItem> resultItems;
+        }
 
         class DateItem
         {
