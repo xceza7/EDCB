@@ -15,6 +15,10 @@ namespace EpgTimer.Common
 
         public const string COLUMN_searchLogID = "searchLogID", COLUMN_word = "word", COLUMN_isTitleOnly = "isTitleOnly", COLUMN_isRegex = "isRegex",
             COLUMN_contentKindInfo = "contentKindInfo";
+        /// <summary>
+        /// 番組名や番組詳細から選んだ文字列が、そのまま入る長さ。切り捨てると、番組と一致しなくなる
+        /// </summary>
+        const int WORD_MAXLENGTH = 4000;
 
         #region - Constructor -
         #endregion
@@ -45,19 +49,16 @@ namespace EpgTimer.Common
             List<SearchLogNotWordItem> notWordItems1 = getNotWordItems(logItem0, cmd0);
             foreach (var item1 in logItem0.notWordItems_Get())
             {
-                if (item1.ID < 0)
-                {
-                    item1.searchLogID = logItem0.ID;
-                    notWordItems_Insert.Add(item1);
-                }
-                else
-                {
-                    notWordItems_Update.Add(item1);
-                }
                 SearchLogNotWordItem item2 = notWordItems1.Find((x1) => { return (x1.ID == item1.ID); });
                 if (item2 != null)
                 {
+                    notWordItems_Update.Add(item1);
                     notWordItems1.Remove(item2);
+                }
+                else
+                {
+                    item1.searchLogID = logItem0.ID;
+                    notWordItems_Insert.Add(item1);
                 }
             }
             //
@@ -87,7 +88,7 @@ namespace EpgTimer.Common
         {
             Dictionary<string, string> dict1 = new Dictionary<string, string>();
             dict1.Add(COLUMN_searchLogID, item0.searchLogID.ToString());
-            dict1.Add(COLUMN_word, q(item0.word));
+            dict1.Add(COLUMN_word, createTextValue(item0.word));
             dict1.Add(COLUMN_isTitleOnly, convert2BitString(item0.isTitleOnly));
             dict1.Add(COLUMN_isRegex, convert2BitString(item0.isRegex));
             addFieldNameValue_ContentKindInfo(ref dict1, item0);
@@ -177,6 +178,11 @@ namespace EpgTimer.Common
             return false;
         }
 
+        public void alterTable_widenColumns(SqlCommand cmd0)
+        {
+            widenColumn(COLUMN_word, "nvarchar", WORD_MAXLENGTH, cmd0);
+        }
+
         public bool alterTable_COLUMN_contentKindInfo()
         {
             try
@@ -212,7 +218,7 @@ namespace EpgTimer.Common
             cmd0.CommandText = "CREATE TABLE [dbo].[" + TABLE_NAME + "](" +
                 "[" + COLUMN_ID + "] [bigint] IDENTITY(1,1) NOT NULL," +
                 "[" + COLUMN_searchLogID + "] [bigint] NOT NULL," +
-                "[" + COLUMN_word + "] [nvarchar](50) NOT NULL," +
+                "[" + COLUMN_word + "] [nvarchar](" + WORD_MAXLENGTH + ") NOT NULL," +
                 "[" + COLUMN_isTitleOnly + "] [bit] NOT NULL," +
                 "[" + COLUMN_isRegex + "] [bit] NOT NULL," +
                 "[" + COLUMN_contentKindInfo + "] [binary](4)," +

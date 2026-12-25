@@ -19,6 +19,9 @@ namespace EpgTimer.Common
             COLUMN_aimaiFlag = "aimaiFlag", COLUMN_notContetFlag = "notContetFlag", COLUMN_notDateFlag = "notDateFlag", COLUMN_freeCAFlag = "freeCAFlag",
             COLUMN_chkRecEnd = "chkRecEnd", COLUMN_chkRecDay = "chkRecDay", COLUMN_chkRecNoService = "chkRecNoService",
             COLUMN_chkDurationMin = "chkDurationMin", COLUMN_chkDurationMax = "chkDurationMax";
+        const int CONTENTLIST_MAXBYTES = 1000,  // 1件4バイト。CommonManager.ContentKindListの全て(178件)が入る
+            DATELIST_MAXBYTES = 2000,           // 1件10バイト
+            SERVICELIST_MAXBYTES = 8000;        // 1件8バイト
 
         #region - Constructor -
         #endregion
@@ -257,9 +260,9 @@ namespace EpgTimer.Common
                 "[" + COLUMN_notKey + "] [nvarchar](1000) NOT NULL," +
                 "[" + COLUMN_regExpFlag + "] [bit] NOT NULL," +
                 "[" + COLUMN_titleOnlyFlag + "] [bit] NOT NULL," +
-                "[" + COLUMN_contentList + "] [varbinary](40) NOT NULL," +
-                "[" + COLUMN_dateList + "] [varbinary](200) NOT NULL," +
-                "[" + COLUMN_serviceList + "] [varbinary](2000) NOT NULL," +
+                "[" + COLUMN_contentList + "] [varbinary](" + CONTENTLIST_MAXBYTES + ") NOT NULL," +
+                "[" + COLUMN_dateList + "] [varbinary](" + DATELIST_MAXBYTES + ") NOT NULL," +
+                "[" + COLUMN_serviceList + "] [varbinary](" + SERVICELIST_MAXBYTES + ") NOT NULL," +
                 "[" + COLUMN_videoList + "] [varbinary](20) NOT NULL," +
                 "[" + COLUMN_audioList + "] [varbinary](20) NOT NULL," +
                 "[" + COLUMN_aimaiFlag + "] [bit] NOT NULL," +
@@ -273,6 +276,13 @@ namespace EpgTimer.Common
                 "[" + COLUMN_chkDurationMax + "] [int] NOT NULL," +
                 "CONSTRAINT [PK_EpgSearchKeyInfo] PRIMARY KEY CLUSTERED ([" + COLUMN_ID + "] ASC))";
             cmd0.ExecuteNonQuery();
+        }
+
+        public void alterTable_widenColumns(SqlCommand cmd0)
+        {
+            widenColumn(COLUMN_contentList, "varbinary", CONTENTLIST_MAXBYTES, cmd0);
+            widenColumn(COLUMN_dateList, "varbinary", DATELIST_MAXBYTES, cmd0);
+            widenColumn(COLUMN_serviceList, "varbinary", SERVICELIST_MAXBYTES, cmd0);
         }
 
         public void alterTable_andKey_notKey()

@@ -39,7 +39,7 @@
                         <Border DockPanel.Dock="Top" BorderBrush="DodgerBlue" BorderThickness="1" Margin="1, 1, 1, 0" Height="25">
                             <DockPanel Margin="1" >
                                 <Label  DockPanel.Dock="Left" Width="65" Background="#EEEEEE" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">検索ログ名</Label>
-                                <TextBox x:Name="textBox_Editor_SeachLogName" Width="180" IsEnabled="False" TextChanged="textBox_Editor_TextChanged"/>
+                                <TextBox x:Name="textBox_Editor_SeachLogName" MaxLength="100" Width="180" IsEnabled="False" TextChanged="textBox_Editor_TextChanged"/>
                                 <CheckBox x:Name="checkBox_Editor_SearchLogName" Margin="5, 3
                                           , 2, 0" Content="検索ワードを使用" IsChecked="True" Click="checkBox_Editor_Click" Checked="checkBox_Editor_SearchLogName_Checked" Unchecked="checkBox_Editor_SearchLogName_Unchecked"/>
                             </DockPanel>
@@ -320,7 +320,7 @@
                     <DockPanel DockPanel.Dock="Left" x:Name="panel_SearchLog" Visibility="Visible">
                         <Border DockPanel.Dock="Top" x:Name="border_ChangeHeader" BorderBrush="Yellow" BorderThickness="2" Visibility="Collapsed">
                             <DockPanel Height="27">
-                                <TextBox x:Name="textBox_TabHeader" Width="200" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">タブ１</TextBox>
+                                <TextBox x:Name="textBox_TabHeader" MaxLength="50" Width="200" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">タブ１</TextBox>
                                 <Button DockPanel.Dock="Right" x:Name="button_ChangeTabHeader_Close" Width="55" Click="button_ChangeTabHeader_Close_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Foreground="Firebrick">X</TextBlock>

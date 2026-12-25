@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data.SqlClient;
+using System.Linq;
 
 namespace EpgTimer.Common
 {
@@ -398,7 +399,15 @@ namespace EpgTimer.Common
                     {
                         for (int i1 = 0; i1 < logItems0.Count; i1++)
                         {
-                            _db_SearchLogResult.update4LogItem(logItems0[i1], cmd1);
+                            // 1つの検索ログで例外が起きても、残りの検索ログの保存は続ける
+                            try
+                            {
+                                _db_SearchLogResult.update4LogItem(logItems0[i1], cmd1);
+                            }
+                            catch (Exception ex0)
+                            {
+                                errLog(ex0);
+                            }
                             bgw0.ReportProgress(i1 + 1);
                         }
                     }
@@ -416,23 +425,15 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="logItem0"></param>
-        /// <returns>new items count</returns>
-        public int updateOrInsert(SearchLogItem logItem0)
-        {
-            return updateOrInsert(new List<SearchLogItem>() { logItem0 });
-        }
-
-        /// <summary>
         /// Update if exists OR Insert New.
         /// </summary>
         /// <param name="logItem0"></param>
+        /// <param name="error0">保存できなかった検索ログがあれば、その名前と原因。全て保存できたらnull</param>
         /// <returns>new items count</returns>
-        public int updateOrInsert(List<SearchLogItem> logItems0)
+        public int updateOrInsert(List<SearchLogItem> logItems0, out string error0)
         {
             int count_NewItem1 = 0;
+            List<string> errors1 = new List<string>();
             try
             {
                 using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
@@ -442,17 +443,27 @@ namespace EpgTimer.Common
                     {
                         foreach (var logItem1 in logItems0)
                         {
-                            if (base.exists(logItem1.ID, cmd1))
+                            // 1つの検索ログで例外が起きても、残りの検索ログの保存は続ける
+                            try
                             {
-                                _db_EpgSearchKeyInfo.update(logItem1.epgSearchKeyInfoS, cmd1);
-                                _db_SearchLogResult.update4LogItem(logItem1, cmd1);
-                                _db_NotWord.update(logItem1, cmd1);
-                                update_(logItem1, cmd1);
+                                if (base.exists(logItem1.ID, cmd1))
+                                {
+                                    // 検索結果は条件に合わせて削除もするので、条件を全て保存できてから、最後に保存する
+                                    _db_EpgSearchKeyInfo.update(logItem1.epgSearchKeyInfoS, cmd1);
+                                    _db_NotWord.update(logItem1, cmd1);
+                                    update_(logItem1, cmd1);
+                                    _db_SearchLogResult.update4LogItem(logItem1, cmd1);
+                                }
+                                else
+                                {
+                                    insert(logItem1, cmd1);
+                                    count_NewItem1++;
+                                }
                             }
-                            else
+                            catch (Exception ex0)
                             {
-                                insert(logItem1, cmd1);
-                                count_NewItem1++;
+                                errLog(ex0);
+                                errors1.Add("「" + logItem1.name + "」\n" + ex0.Message);
                             }
                         }
                     }
@@ -461,6 +472,17 @@ namespace EpgTimer.Common
             catch (Exception ex0)
             {
                 errLog(ex0);
+                errors1.Add(ex0.Message);
+            }
+            error0 = null;
+            if (0 < errors1.Count)
+            {
+                const int maxErrors1 = 5;
+                error0 = string.Join("\n\n", errors1.Take(maxErrors1));
+                if (maxErrors1 < errors1.Count)
+                {
+                    error0 += "\n\nほか" + (errors1.Count - maxErrors1) + "件";
+                }
             }
             return count_NewItem1;
         }
@@ -473,16 +495,16 @@ namespace EpgTimer.Common
             cmd0.CommandText = getQuery_Insert(logItem0);
             logItem0.ID = (long)cmd0.ExecuteScalar();
 
+            foreach (SearchLogNotWordItem notWordItem1 in logItem0.notWordItems_Get())
+            {
+                notWordItem1.searchLogID = logItem0.ID;
+                _db_NotWord.insert(notWordItem1, cmd0);
+            }
             for (int i1 = 0; i1 < logItem0.resultItems.Count; i1++)
             {
                 SearchLogResultItem resultItem1 = logItem0.resultItems[i1];
                 resultItem1.searchLogItemID = logItem0.ID;
                 _db_SearchLogResult.insert(resultItem1, cmd0);
-            }
-            foreach (SearchLogNotWordItem notWordItem1 in logItem0.notWordItems_Get())
-            {
-                notWordItem1.searchLogID = logItem0.ID;
-                _db_NotWord.insert(notWordItem1, cmd0);
             }
 
             return logItem0.ID;
@@ -552,7 +574,7 @@ namespace EpgTimer.Common
         {
             Dictionary<string, string> dict1 = new Dictionary<string, string>();
             dict1.Add(COLUMN_lastUpdate, q(item0.lastUpdate.ToString(timeStampStrFormat)));
-            dict1.Add(COLUMN_name, q(item0.name));
+            dict1.Add(COLUMN_name, createTextValue(item0.name, NAME_MAXLENGTH));
             dict1.Add(COLUMN_EpgSearchKeyInfoID, item0.epgSearchKeyInfoS.ID.ToString());
             dict1.Add(COLUMN_tabID, item0.tabID.ToString());
             dict1.Add(COLUMN_listOrder, item0.listOrder.ToString());
@@ -573,6 +595,29 @@ namespace EpgTimer.Common
             else
             {
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 幅が足りずに保存できないことがあった列を広げる
+        /// </summary>
+        public void alterTable_widenColumns()
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        _db_NotWord.alterTable_widenColumns(cmd1);
+                        _db_EpgSearchKeyInfo.alterTable_widenColumns(cmd1);
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
             }
         }
 

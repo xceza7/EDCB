@@ -66,6 +66,10 @@ namespace EpgTimer.UserCtrlView
         /// 検索条件が変更された？
         /// </summary> 
         bool _isSearchLogItemEdited = false;
+        /// <summary>
+        /// 新しい検索ログを追加するために編集中？（検索を実行するまで、logItem_Editはnull）
+        /// </summary> 
+        bool _isAddingNew = false;
         MainWindow _mainWindow = Application.Current.MainWindow as MainWindow;
 
         #region - Constructor -
@@ -493,6 +497,7 @@ namespace EpgTimer.UserCtrlView
             if (logItem0.epgSearchKeyInfoS == null) { return; } // 検索ログアイテムをダブルクリックするとNullReferenceExceptionが発生することがあった。原因不明
             //
             logItem_Edit = logItem0;
+            _isAddingNew = false;
             clearEditor();
 
             var searchKey1 = logItem0.epgSearchKeyInfoS;
@@ -566,6 +571,14 @@ namespace EpgTimer.UserCtrlView
             }
 
             _isSearchLogItemEdited = false;
+        }
+
+        void showEditor_New()
+        {
+            logItem_Edit = null;
+            _isAddingNew = true;
+            clearEditor();
+            showEditor(updateButtonText0: "追加");
         }
 
         void showEditor(bool isShow0 = true, string updateButtonText0 = null)
@@ -660,7 +673,15 @@ namespace EpgTimer.UserCtrlView
         /// </summary>
         string getDefaultSearchLogName()
         {
-            if (!isGenreOnly()) { return textBox_Editor_AndKey.Text; }
+            if (!isGenreOnly())
+            {
+                string andKey1 = textBox_Editor_AndKey.Text;
+                if (DB_SearchLog.NAME_MAXLENGTH < andKey1.Length)
+                {
+                    andKey1 = andKey1.Substring(0, DB_SearchLog.NAME_MAXLENGTH - 1) + "…";
+                }
+                return andKey1;
+            }
             //
             EpgSearchKeyInfo searchKey1 = new EpgSearchKeyInfo()
             {
@@ -670,7 +691,7 @@ namespace EpgTimer.UserCtrlView
             string name1 = CommonManager.ConvertJyanruText(searchKey1);
             if (DB_SearchLog.NAME_MAXLENGTH < name1.Length)
             {
-                // ジャンルが多いとDBの列に入りきらず、保存できなくなる
+                // ジャンルが多いとDBの列に入りきらない
                 name1 = name1.Substring(0, DB_SearchLog.NAME_MAXLENGTH - 2) + "…]";
             }
             return name1;
@@ -932,6 +953,8 @@ namespace EpgTimer.UserCtrlView
 
         void search_AddNotWord(List<SearchLogItem> searchLogItems0)
         {
+            if (searchLogItems0.Count == 0) { return; }     // 追加できたNotWordが無い
+            //
             ObservableCollection<SearchLogResultItem> searchLogResultItems1 = new ObservableCollection<SearchLogResultItem>();
             ErrCode err1 = ErrCode.CMD_SUCCESS;
             foreach (var logItem1 in searchLogItems0)
@@ -948,7 +971,7 @@ namespace EpgTimer.UserCtrlView
             }
             judgeRecorded(searchLogItems0);
             CommonManager.CmdErrMsgTypical(err1, "検索");   // 失敗した検索ログがあれば、1回だけ知らせる
-            db_SearchLog.updateOrInsert(searchLogItems0);
+            saveSearchLogItems(searchLogItems0);
             Dispatcher.BeginInvoke(new Action(() => {
                 listView_Result.ItemsSource = _searchLogResultItems = searchLogResultItems1;
                 changeVisibility_Resutltems();
@@ -1173,12 +1196,30 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
+        /// <summary>
+        /// 検索ログをDBに保存する。保存できなかった時は、メッセージで知らせる。バックグラウンドのスレッドからも呼べる
+        /// </summary>
+        /// <returns>新規に登録した件数</returns>
+        int saveSearchLogItems(List<SearchLogItem> searchLogItems0)
+        {
+            string error1;
+            int count_NewItem1 = db_SearchLog.updateOrInsert(searchLogItems0, out error1);
+            if (error1 != null)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    MessageBox.Show("データベースに保存できませんでした。\n\n" + error1, "検索ログの保存", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }));
+            }
+            return count_NewItem1;
+        }
+
         void update_SearchLogItem_Service()
         {
             if (logItem_Edit == null) { return; }
             //
             logItem_Edit.epgSearchKeyInfoS = getEpgSearchKeyInfoFromEditor(logItem_Edit.epgSearchKeyInfoS.ID);
-            db_SearchLog.updateOrInsert(logItem_Edit);
+            saveSearchLogItems(new List<SearchLogItem>() { logItem_Edit });
             logItem_Edit = null;
         }
 
@@ -1441,7 +1482,11 @@ namespace EpgTimer.UserCtrlView
             logItem_Edit = null;
             if (logItem_Edit1 == null)
             {
-                throw new InvalidOperationException("button_Editor_UpdateSearchLogItem_Click(): logItem_Edit1 == null");
+                if (!_isAddingNew)
+                {
+                    throw new InvalidOperationException("button_Editor_UpdateSearchLogItem_Click(): logItem_Edit1 == null");
+                }
+                // 「検索」を押さずに「追加」が押された
                 logItem_Edit1 = new SearchLogItem(tabInfo.ID);
             }
             logItem_Edit1.name = textBox_Editor_SeachLogName.Text;
@@ -1465,7 +1510,7 @@ namespace EpgTimer.UserCtrlView
 
             System.Threading.Tasks.Task.Factory.StartNew(() =>
             {
-                int db_Count_NewItem1 = db_Count_NewItem1 = db_SearchLog.updateOrInsert(logItem_Edit1);
+                int db_Count_NewItem1 = saveSearchLogItems(new List<SearchLogItem>() { logItem_Edit1 });
                 if (0 < db_Count_NewItem1)
                 {
                     addLog("SearchLogItem「" + logItem_Edit1.name + "」を新規作成");
@@ -1550,8 +1595,7 @@ namespace EpgTimer.UserCtrlView
 
         private void button_SearchLog_AddNew_Click(object sender, RoutedEventArgs e)
         {
-            clearEditor();
-            showEditor(updateButtonText0: "追加");
+            showEditor_New();
         }
 
         private void menu_Service_Hide_Click(object sender, RoutedEventArgs e)
@@ -2085,7 +2129,7 @@ namespace EpgTimer.UserCtrlView
 
         private void menu_SearchLog_AddNew_Click(object sender, RoutedEventArgs e)
         {
-            showEditor(updateButtonText0: "追加");
+            showEditor_New();
         }
 
         private void menu_SearchLog_SearchAll_Click(object sender, RoutedEventArgs e)
@@ -2192,6 +2236,8 @@ namespace EpgTimer.UserCtrlView
 
         private void button_Edit_NotWord_Click(object sender, RoutedEventArgs e)
         {
+            if (string.IsNullOrWhiteSpace(textBox_Edit_NotWord.Text)) { return; }
+            //
             if (_notWordItem == null)
             {
                 _notWordItem = new SearchLogNotWordItem();
@@ -2538,6 +2584,8 @@ namespace EpgTimer.UserCtrlView
 
         private void menu_Edit_NotWord_RemoveAndkey_Click(object sender, RoutedEventArgs e)
         {
+            if (logItem_Edit == null) { return; }   // 新規追加で、まだ検索していない
+            //
             logItem_Edit.removeAndkeyFromNotWords();
             //
             _notWordItems.Clear();

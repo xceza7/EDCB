@@ -17,6 +17,8 @@ namespace EpgTimer.Common
         public const string TABLE_NAME_ABBR = "slt";
         public const string COLUMN_header = "header", COLUMN_tabOrder = "tabOrder";
 
+        const int HEADER_MAXLENGTH = 50;
+
         #region - Constructor -
         #endregion
 
@@ -87,7 +89,7 @@ namespace EpgTimer.Common
         protected override Dictionary<string, string> getFieldNameValues(SearchLogTabInfo item0)
         {
             Dictionary<string, string> dict1 = new Dictionary<string, string>();
-            dict1.Add(COLUMN_header, q(item0.header));
+            dict1.Add(COLUMN_header, createTextValue(item0.header, HEADER_MAXLENGTH));
             dict1.Add(COLUMN_tabOrder, item0.tabOrder.ToString());
 
             return dict1;
@@ -120,7 +122,7 @@ namespace EpgTimer.Common
         {
             string query1 = "CREATE TABLE [dbo].[" + TABLE_NAME + "](" +
                 "[" + COLUMN_ID + "] [bigint] IDENTITY(1,1) NOT NULL," +
-                "[" + COLUMN_header + "] [nvarchar](50) NOT NULL," +
+                "[" + COLUMN_header + "] [nvarchar](" + HEADER_MAXLENGTH + ") NOT NULL," +
                 "[" + COLUMN_tabOrder + "] [int] NOT NULL," +
                 "CONSTRAINT [PK_searchLogTab] PRIMARY KEY CLUSTERED ([" + COLUMN_ID + "] ASC))";
 

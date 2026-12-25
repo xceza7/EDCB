@@ -41,6 +41,9 @@ namespace EpgTimer.Common
             COLUMN_ContentInfo = "ContentInfo", COLUMN_ComponentInfo = "ComponentInfo", COLUMN_AudioInfo = "AudioInfo";
         const string INDEX_NAME = "UX_Epg";
 
+        const int EVENT_NAME_MAXLENGTH = 100, SHORT_TEXT_MAXLENGTH = 200, EXT_TEXT_MAXLENGTH = 3000,
+            CONTENTINFO_MAXBYTES = 20;  // 1件4バイト
+
         #region - Constructor -
         #endregion
 
@@ -253,9 +256,9 @@ namespace EpgTimer.Common
             dict1.Add(COLUMN_StartTimeFlag, "0x" + item0.StartTimeFlag.ToString("X"));
             dict1.Add(COLUMN_DurationFlag, "0x" + item0.DurationFlag.ToString("X"));
             dict1.Add(COLUMN_durationSec, item0.durationSec.ToString());
-            dict1.Add(COLUMN_ShortInfo_event_name, createTextValue(shortInfo_event_name1));
-            dict1.Add(COLUMN_ShortInfo_text_char, createTextValue(shortInfo_text_char1));
-            dict1.Add(COLUMN_ExtInfo_text_char, createTextValue(extInfo_text_char1));
+            dict1.Add(COLUMN_ShortInfo_event_name, createTextValue(shortInfo_event_name1, EVENT_NAME_MAXLENGTH));
+            dict1.Add(COLUMN_ShortInfo_text_char, createTextValue(shortInfo_text_char1, SHORT_TEXT_MAXLENGTH));
+            dict1.Add(COLUMN_ExtInfo_text_char, createTextValue(extInfo_text_char1, EXT_TEXT_MAXLENGTH));
             if (item0.start_time < minValue_DateTime)
             {
                 dict1.Add(COLUMN_start_time, q(minValue_DateTime.ToString(startTimeStrFormat)));
@@ -266,7 +269,7 @@ namespace EpgTimer.Common
             }
             if (item0.ContentInfo != null)
             {
-                addEpgContentData(ref dict1, COLUMN_ContentInfo, item0.ContentInfo.nibbleList);
+                addEpgContentData(ref dict1, COLUMN_ContentInfo, item0.ContentInfo.nibbleList.Take(CONTENTINFO_MAXBYTES / 4).ToList());
             }
             else
             {
@@ -398,10 +401,10 @@ namespace EpgTimer.Common
                             "[" + COLUMN_start_time + "] [smalldatetime] NOT NULL," +
                             "[" + COLUMN_DurationFlag + "] [bit] NOT NULL," +
                             "[" + COLUMN_durationSec + "] [bigint] NOT NULL," +
-                            "[" + COLUMN_ShortInfo_event_name + "] [nvarchar](100) NOT NULL," +
-                            "[" + COLUMN_ShortInfo_text_char + "] [nvarchar](200) NOT NULL," +
-                            "[" + COLUMN_ExtInfo_text_char + "] [nvarchar](3000) NOT NULL," +
-                            "[" + COLUMN_ContentInfo + "] [varbinary](20) NOT NULL," +
+                            "[" + COLUMN_ShortInfo_event_name + "] [nvarchar](" + EVENT_NAME_MAXLENGTH + ") NOT NULL," +
+                            "[" + COLUMN_ShortInfo_text_char + "] [nvarchar](" + SHORT_TEXT_MAXLENGTH + ") NOT NULL," +
+                            "[" + COLUMN_ExtInfo_text_char + "] [nvarchar](" + EXT_TEXT_MAXLENGTH + ") NOT NULL," +
+                            "[" + COLUMN_ContentInfo + "] [varbinary](" + CONTENTINFO_MAXBYTES + ") NOT NULL," +
                             "[" + COLUMN_ComponentInfo + "] [binary](3)," +
                             "[" + COLUMN_AudioInfo + "] [varbinary](18)," +
                             "CONSTRAINT [PK_EpgEventInfo] PRIMARY KEY CLUSTERED ([" + COLUMN_ID + "] ASC))";

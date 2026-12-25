@@ -72,6 +72,11 @@ namespace EpgTimer.DefineClass
                 return false;
             }
 
+            if (ID < 0)
+            {
+                // DBに未登録のものは、どれも-1なので、IDでは区別できない
+                return ReferenceEquals(this, logItem0);
+            }
             return (ID == logItem0.ID);
         }
 
@@ -157,7 +162,7 @@ namespace EpgTimer.DefineClass
                 {
                     _filter_contentKindInfo.Add(item1.contentKindInfo);
                 }
-                else
+                else if (!string.IsNullOrWhiteSpace(item1.word))    // 空のNotワードは、全ての番組に一致してしまう
                 {
                     StringBuilder sb2 = sb1;
                     if (item1.isTitleOnly)
@@ -225,7 +230,13 @@ namespace EpgTimer.DefineClass
         {
             foreach (var nwItem1 in _notWordItems)
             {
-                nwItem1.word = removeAndkeyFromNotWord(nwItem1.word);
+                if (nwItem1.isFilteringByGanre) { continue; }
+                //
+                string word1 = removeAndkeyFromNotWord(nwItem1.word);
+                if (!string.IsNullOrWhiteSpace(word1))
+                {
+                    nwItem1.word = word1;
+                }
             }
         }
 
@@ -246,6 +257,12 @@ namespace EpgTimer.DefineClass
         public bool addNotWord(out SearchLogNotWordItem notWordItem0, string word0, bool isTitleOnly0)
         {
             string word1 = removeAndkeyFromNotWord(word0);
+            if (string.IsNullOrWhiteSpace(word1))
+            {
+                MessageBox.Show("「" + word0 + "」は、検索ワードを除くと何も残らないため、Notワードに追加できません。", "通知", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+                notWordItem0 = null;
+                return false;
+            }
             foreach (var item in _notWordItems)
             {
                 if (item.word == word1)

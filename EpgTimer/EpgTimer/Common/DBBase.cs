@@ -395,7 +395,34 @@ namespace EpgTimer.Common
         /// <returns></returns>
         protected static string createTextValue(string text0)
         {
-            return "N" + q(text0.Replace("'", "''"));
+            return "N" + q((text0 ?? string.Empty).Replace("'", "''"));
+        }
+
+        /// <summary>
+        /// 列の幅を超える分は切り捨てる（1文字でも超えると、SQL Serverのエラーで、その行が保存できなくなる）
+        /// </summary>
+        protected static string createTextValue(string text0, int maxLength0)
+        {
+            if (text0 != null && maxLength0 < text0.Length)
+            {
+                text0 = text0.Substring(0, maxLength0);
+            }
+            return createTextValue(text0);
+        }
+
+        /// <summary>
+        /// 列の幅がlength0より狭ければ、広げる（保存済みの値は変わらない）
+        /// </summary>
+        /// <param name="type0">nvarchar または varbinary</param>
+        protected void widenColumn(string columnName0, string type0, int length0, SqlCommand cmd0)
+        {
+            cmd0.CommandText = "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS" +
+                " WHERE TABLE_NAME = " + q(tableName) + " AND COLUMN_NAME = " + q(columnName0);
+            int? length1 = cmd0.ExecuteScalar() as int?;
+            if (length1 == null || length1 == -1 || length0 <= length1) { return; }    // -1はmax
+            //
+            cmd0.CommandText = "ALTER TABLE " + tableName + " ALTER COLUMN " + columnName0 + " " + type0 + "(" + length0 + ") NOT NULL";
+            cmd0.ExecuteNonQuery();
         }
 
         public void createDB_EDCB()
