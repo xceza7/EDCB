@@ -526,7 +526,7 @@
                         </RichTextBox.ContextMenu>
                     </RichTextBox>
                 </DockPanel>
-                <local:ListViewSrt x:Name="listView_Result" KeyDown="listView_Result_KeyDown" ContextMenuOpening="listView_Result_ContextMenuOpening" SelectionChanged="listView_Result_SelectionChanged">
+                <local:ListViewSrt x:Name="listView_Result" InputMethod.IsInputMethodEnabled="False" KeyDown="listView_Result_KeyDown" ContextMenuOpening="listView_Result_ContextMenuOpening" SelectionChanged="listView_Result_SelectionChanged">
                     <ListView.ContextMenu>
                         <ContextMenu x:Name="ctxMenu_Result">
                             <MenuItem x:Name="menu_Result_ShowConfirmed" Header="チェック済みを表示・非表示(_V)" Click="menu_Result_HideConfirmed_Click"/>
@@ -558,6 +558,7 @@
                         </ContextMenu>
                         <Style TargetType="ListViewItem">
                             <Setter Property="ContextMenu" Value="{DynamicResource cm_Reuslt}" />
+                            <Setter Property="InputMethod.IsInputMethodEnabled" Value="False" />
                             <Setter Property="Height" Value="19" />
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -585,7 +586,7 @@
                                 </GridViewColumn.Header>
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <CheckBox x:Name="checkBox_ResultItem_Confirmed" IsChecked="{Binding Path=confirmed}" Click="checkBox_ResultItem_Confirmed_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                                        <CheckBox x:Name="checkBox_ResultItem_Confirmed" InputMethod.IsInputMethodEnabled="False" IsChecked="{Binding Path=confirmed}" Click="checkBox_ResultItem_Confirmed_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -596,6 +597,16 @@
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding Path=status}" Foreground="{Binding Path=statusColor}"/>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Width="44">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Content="評価" HorizontalContentAlignment="Center" Tag="rating"/>
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <local:RatingComboBox RatingText="{Binding Path=rating}" ItemsSource="{Binding Path=ratingLabels}" RatingSelected="changeRating" Margin="-6,0"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>

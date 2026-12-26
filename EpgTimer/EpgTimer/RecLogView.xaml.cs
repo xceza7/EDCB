@@ -36,6 +36,9 @@ namespace EpgTimer
         BackgroundWorker _bgw_Update_RecInfo = new BackgroundWorker();
         BackgroundWorker _bgw_Update_EpgData = new BackgroundWorker();
         ObservableCollection<RecLogItem> _recLogItems = new ObservableCollection<RecLogItem>();
+        DB_ProgramRating _db_ProgramRating = new DB_ProgramRating();
+        /// <summary>この画面で評価を変えた回数</summary>
+        int _ratingChangedCount = 0;
         readonly string _timestampFormat = "MM/dd HH:mm:ss";
         RecLogItem _recLogItem_Edit;
         bool _isReserveInfoChanged = false;
@@ -108,6 +111,12 @@ namespace EpgTimer
                         new Run(this._howto)));
             clearEditor();
             isSearchOptionChanged = false;
+            //
+            IsVisibleChanged += delegate
+            {
+                // 表示していない間に、検索ログで評価が付けられていることがある
+                if (IsVisible) { reflectRatings(_recLogItems.ToList()); }
+            };
         }
 
         #region - Method -
@@ -136,7 +145,8 @@ namespace EpgTimer
             }
             else
             {
-                List<RecLogItem> recLogItemList1 = getRecLogList(textBox_Search.Text, searchResultLimit, recodeStatus, searchColumn);
+                List<RecLogItem> recLogItemList1 = getRecLogList(textBox_Search.Text, searchResultLimit, recodeStatus, searchColumn,
+                    isNotRatedAfterOnly0: checkBox_NotRatedAfterOnly.IsChecked == true);
                 foreach (var item in recLogItemList1)
                 {
                     _recLogItems.Add(item);
@@ -148,23 +158,101 @@ namespace EpgTimer
                         item.isRecFileExist = File.Exists(item.recFilePath);
                     }
                 });
+                reflectRatings(recLogItemList1);
+            }
+        }
+
+        /// <summary>
+        /// 一覧の番組に、保存されている評価を表示する
+        /// </summary>
+        void reflectRatings(List<RecLogItem> items0)
+        {
+            if (items0.Count == 0) { return; }
+            //
+            int ratingChangedCount1 = _ratingChangedCount;
+            System.Threading.Tasks.Task.Factory.StartNew(() =>
+            {
+                ProgramRatingIndex index1 = _db_ProgramRating.loadIndex();
+                if (index1 == null) { return; }
+                //
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ratingChangedCount1 != _ratingChangedCount)
+                    {
+                        // 読んでいる間に評価が変えられた。変える前の評価に戻さないよう、読み直す
+                        reflectRatings(items0);
+                        return;
+                    }
+                    foreach (var item1 in items0)
+                    {
+                        item1.programRating = index1.find(item1.epgEventInfoR);
+                    }
+                }));
+            });
+        }
+
+        /// <summary>
+        /// 選択中の番組の評価を変える。
+        /// 見た後の評価を付けた番組は、「録画完了」なら「視聴済み」にする
+        /// </summary>
+        /// <param name="rating0">nullは取り消し</param>
+        void changeRating(int? rating0)
+        {
+            RatingComboBox.closeDropDown();
+            //
+            List<RecLogItem> items1 = listView_RecLog.SelectedItems.Cast<RecLogItem>().ToList();
+            foreach (var group1 in items1.GroupBy(x1 => x1.isRatedAfterViewing).ToList())
+            {
+                List<RecLogItem> items2 = group1.ToList();
+                List<ProgramRatingItem> ratings1 = _db_ProgramRating.save(items2.Select(x1 => (EpgEventInfo)x1.epgEventInfoR).ToList(), group1.Key, rating0);
+                if (ratings1 == null)
+                {
+                    MessageBox.Show(DB_ProgramRating.saveErrorMessage, "評価", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _ratingChangedCount++;
+                for (int i1 = 0; i1 < items2.Count; i1++)
+                {
+                    items2[i1].programRating = ratings1[i1];
+                }
+                if (group1.Key && rating0 != null)
+                {
+                    changeStatus_Recorded2Viewed(items2.Where(x1 => x1.recodeStatus == RecLogItem.RecodeStatuses.録画完了).ToList());
+                }
+            }
+        }
+
+        void changeStatus_Recorded2Viewed(List<RecLogItem> items0)
+        {
+            if (db_RecLog.updateRecorded2Viewed(items0.Select(x1 => x1.ID).ToList()) < 0) { return; }
+            //
+            foreach (var item1 in items0)
+            {
+                item1.recodeStatus = RecLogItem.RecodeStatuses.視聴済み;
+                if (item1 == _recLogItem_Edit && RecLogItem.RecodeStatuses.録画完了.Equals(comboBox_Edit_Status.SelectedItem))
+                {
+                    // 編集欄を古い状態のままにすると、「更新」を押した時に「録画完了」へ戻ってしまう。編集した印(枠)は付けない
+                    Thickness border1 = border_RecStatus.BorderThickness;
+                    comboBox_Edit_Status.SelectedItem = item1.recodeStatus;
+                    border_RecStatus.BorderThickness = border1;
+                }
             }
         }
 
         public List<RecLogItem> getRecLogList(string searchWord0, int resultLimit0, RecLogItem.RecodeStatuses recodeStatuse0 = RecLogItem.RecodeStatuses.ALL,
-            DB_RecLog.searchColumns searchColumns0 = DB_RecLog.searchColumns.title, EpgContentInfo epgContentInfo0 = null)
+            DB_RecLog.searchColumns searchColumns0 = DB_RecLog.searchColumns.title, EpgContentInfo epgContentInfo0 = null, bool isNotRatedAfterOnly0 = false)
         {
             List<RecLogItem> recLogItemList1;
             switch (searchMethod)
             {
                 case searchMethods.LIKE:
-                    recLogItemList1 = db_RecLog.search_Like(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0);
+                    recLogItemList1 = db_RecLog.search_Like(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0, isNotRatedAfterOnly0);
                     break;
                 case searchMethods.Contrains:
-                    recLogItemList1 = db_RecLog.search_Fulltext(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0);
+                    recLogItemList1 = db_RecLog.search_Fulltext(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0, false, isNotRatedAfterOnly0);
                     break;
                 case searchMethods.Freetext:
-                    recLogItemList1 = db_RecLog.search_Fulltext(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0, true);
+                    recLogItemList1 = db_RecLog.search_Fulltext(searchWord0, recodeStatuse0, searchColumns0, resultLimit0, epgContentInfo0, true, isNotRatedAfterOnly0);
                     break;
                 default:
                     throw new NotSupportedException();
@@ -922,12 +1010,20 @@ namespace EpgTimer
 
         void listViewItem_RecLog_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (RatingComboBox.isSourceOf(e)) { return; }
+            //
             playSelectedItem();
         }
 
         private void listViewItem_RecLog_KeyDown(object sender, KeyEventArgs e)
         {
-            if (Keyboard.Modifiers == ModifierKeys.Control)
+            int? rating1;
+            if (RatingComboBox.isRatingKey(e, out rating1))
+            {
+                changeRating(rating1);
+                e.Handled = true;
+            }
+            else if (Keyboard.Modifiers == ModifierKeys.Control)
             {
                 switch (e.Key)
                 {
@@ -1373,6 +1469,7 @@ namespace EpgTimer
 　・「録画ログ」タブでキーワード検索、検索結果を編集
 　・「予約一覧」、「番組表」、「検索ウインドウ」などの右クリック・メニューからタイトルをキーワードにした録画ログ検索
 　・「検索ログ」の検索結果に、録画済みかどうかを表示（「検索ログ」の「ヘルプ」を参照）
+　・番組に1～5の評価を付ける（８－４．）
 
 
 ２．準備
@@ -1421,7 +1518,7 @@ namespace EpgTimer
 　無効登録：EDCBに予約があるが、無効にしている
 　録画完了：録画が正常に終了した
 　録画異常：録画が正常に終了しなかった
-　視聴済み：手動で付けるステータス（見終わった番組）
+　視聴済み：手動で付けるステータス（見終わった番組）。「録画完了」の番組に見た後の評価を付けた時は、自動で付く（８－４．）
 　不明　　：予約が無くなり、録画結果も見つからない
 　放送中止：予約していた番組が、EPGから無くなった（放送中止と判断した）
 
@@ -1517,6 +1614,33 @@ namespace EpgTimer
 　　・LIKE：精度が高い。少し遅い
 　　・Contains：まれに検索漏れがある。早い
 　　・Freetext：あいまい検索。早い
+
+　８－４．評価
+　　番組に1～5の評価を付けられます。一覧の「評価」列に表示します。
+　　検索ログで付けた「見る前の評価」（期待）は録画ログに引き継がれ、録画ログで「見た後の評価」に直せます。直しても見る前の評価は消えず、両方がデータベースに残ります。
+　　　目安（左が見る前、右が見た後）。空欄は未評価です。
+　　　　5：ぜひ見たい／特に良い
+　　　　4：見たい／好き
+　　　　3：どちらでもよい／普通
+　　　　2：あまり見たくない／いまいち
+　　　　1：興味がない／合わない
+　　・評価は番組情報の写しと一緒に保存するので、検索結果や録画ログを削除しても残ります。
+　　・引き継ぐのは、評価した放送そのものを録画した場合だけです。別の日の再放送には引き継ぎません。
+
+　　検索ログ（検索結果の一覧）
+　　・「評価」列をクリックして選ぶか、番組を選んで、キーの1～5で評価、0で取り消し。複数の番組を選択している時は、そのどれかの「評価」列で選ぶと、まとめて付けられます（キーも同じ）。
+　　・1と2を付けると、同時にチェック済みになります。チェック済みを非表示にしている時は、次の番組が選択されます。3～5ではチェックは変わりません。取り消しても、チェックは外れません。
+　　・評価は番組ごとに1つなので、同じ番組が複数の検索ログにあれば、どれにも同じ評価が表示されます。
+　　・「もう見た」「時間が合わない」などで見送る番組は、評価せずにチェックだけ付けると、「興味がない」と区別できます。
+
+　　録画ログ（「録画ログ」タブの検索結果の一覧）
+　　・評価の付け方は、検索ログと同じです。
+　　・表示の「4」は見た後の評価、「(4)」は見る前の評価（見た後の評価はまだ）です。カーソルを合わせると、両方の評価と日付を表示します。
+　　・見た後も同じ評価なら、もう一度同じ評価を付けると、見た後の評価として確定します。
+　　・取り消しは、見た後の評価を取り消し、見る前の評価の表示に戻します。
+　　・見た後の評価を付けると、ステータスが「録画完了」の番組は「視聴済み」に変わります（取り消しても「視聴済み」のままです）。
+　　・ステータスが「予約済み」「無効登録」「放送中止」の番組に付けた評価は、見る前の評価になります。
+　　・左側の「見た後の評価がまだ」をチェックして検索すると、「録画完了」「録画異常」「視聴済み」のうち、見た後の評価を付けていない番組だけを表示します。
 ";
 
     }

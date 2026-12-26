@@ -35,6 +35,9 @@ namespace EpgTimer.UserCtrlView
         ObservableCollection<ServiceViewItem> _serviceList_Other = new ObservableCollection<ServiceViewItem>();
 
         ObservableCollection<SearchLogItem> _searchLogItems = new ObservableCollection<SearchLogItem>();
+        DB_ProgramRating _db_ProgramRating = new DB_ProgramRating();
+        /// <summary>このタブで評価を変えた回数</summary>
+        int _ratingChangedCount = 0;
         /// <summary>
         /// 編集中
         /// </summary>
@@ -863,6 +866,96 @@ namespace EpgTimer.UserCtrlView
                 SearchLogResultItem.markReservedRerun(logItems0, CommonManager.Instance.DB.ReserveList.Values);
             }
             db_SearchLog.searchTitleByRecLog(logItems0.SelectMany(x1 => x1.resultItems).ToList(), true);
+            reflectRatings(logItems0, _db_ProgramRating.loadIndex());
+        }
+
+        /// <summary>
+        /// 検索結果の番組に、保存されている評価を付ける。評価は番組ごとなので、検索結果の行とは別に保存している
+        /// </summary>
+        /// <param name="index0">読めなかった時(null)は、何もしない</param>
+        void reflectRatings(IEnumerable<SearchLogItem> logItems0, ProgramRatingIndex index0)
+        {
+            if (index0 == null) { return; }
+            //
+            foreach (var item1 in logItems0.SelectMany(x1 => x1.resultItems).ToList())
+            {
+                ProgramRatingItem rating1 = index0.find(item1.epgEventInfoR);
+                item1.rating = (rating1 == null) ? null : rating1.ratingBefore;
+            }
+        }
+
+        /// <summary>
+        /// 選択中の番組の、見る前の評価を変える。1と2は、見送る番組なので、チェック済みにする
+        /// </summary>
+        /// <param name="rating0">nullは取り消し</param>
+        void changeRating(int? rating0)
+        {
+            RatingComboBox.closeDropDown();
+            //
+            // チェックして隠れた番組が、選択されたままになっていることがある
+            List<SearchLogResultItem> items1 = listView_Result.SelectedItems.Cast<SearchLogResultItem>().Where(x1 => x1.isVisible).ToList();
+            if (items1.Count == 0) { return; }
+            //
+            List<ProgramRatingItem> ratings1 = _db_ProgramRating.save(items1.Select(x1 => (EpgEventInfo)x1.epgEventInfoR).ToList(), false, rating0);
+            if (ratings1 == null)
+            {
+                MessageBox.Show(DB_ProgramRating.saveErrorMessage, "評価", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _ratingChangedCount++;
+            // 同じ番組は、他の検索ログの検索結果にも、同じ評価を表示する。
+            // 検索中は、検索結果が別のスレッドで入れ替えられているので、選択中のものだけにする(検索が終わった時に、全て読み直す)
+            List<SearchLogResultItem> items2 = new List<SearchLogResultItem>(items1);
+            if (!_bgw_UpdateSearchResults.IsBusy)
+            {
+                items2.AddRange(_searchLogItems.SelectMany(x1 => x1.resultItems));
+            }
+            foreach (var item1 in items2)
+            {
+                ProgramRatingItem rating1 = ratings1.Find(x1 => ProgramRatingItem.isSameBroadcast(x1.epgEventInfo, item1.epgEventInfoR));
+                if (rating1 != null) { item1.rating = rating1.ratingBefore; }
+            }
+            //
+            if (rating0 == null || 2 < rating0) { return; }
+            List<SearchLogResultItem> unchecked1 = items1.Where(x1 => !x1.confirmed).ToList();
+            if (unchecked1.Count == 0) { return; }
+            foreach (var item1 in unchecked1)
+            {
+                item1.confirmed = true;
+            }
+            updateResultItem_ConfirmedProperty(unchecked1);
+            if (!isShowConfirmedResult)
+            {
+                selectNextVisibleResult(items1);
+            }
+        }
+
+        /// <summary>
+        /// 隠した番組の、次に表示されている番組を選択する(無ければ、前の番組)。続けてキーで操作できるよう、フォーカスも移す
+        /// </summary>
+        void selectNextVisibleResult(List<SearchLogResultItem> hiddenItems0)
+        {
+            List<SearchLogResultItem> items1 = listView_Result.Items.Cast<SearchLogResultItem>().ToList();  // 並べ替えた後の、表示の順
+            int index1 = hiddenItems0.Max(x1 => items1.IndexOf(x1));
+            SearchLogResultItem next1 = items1.Skip(index1 + 1).FirstOrDefault(x1 => x1.isVisible)
+                ?? items1.Take(index1 + 1).LastOrDefault(x1 => x1.isVisible);
+            listView_Result.SelectedItem = next1;
+            if (next1 == null) { return; }
+            //
+            listView_Result.ScrollIntoView(next1);
+            focusSelectedResult();
+        }
+
+        void focusSelectedResult()
+        {
+            if (listView_Result.SelectedItem == null) { return; }
+            //
+            listView_Result.UpdateLayout();
+            ListViewItem listViewItem1 = listView_Result.ItemContainerGenerator.ContainerFromItem(listView_Result.SelectedItem) as ListViewItem;
+            if (listViewItem1 != null)
+            {
+                listViewItem1.Focus();
+            }
         }
 
         /// <summary>
@@ -1431,6 +1524,8 @@ namespace EpgTimer.UserCtrlView
                         // 「録画済みの可能性あり」の印は、DBに保存していない。このあと検索をしない時は、ここで付け直す
                         db_SearchLog.markSimilarRecorded(searchLogItems1.SelectMany(x1 => x1.resultItems).ToList());
                     }
+                    int ratingChangedCount1 = _ratingChangedCount;
+                    ProgramRatingIndex ratingIndex1 = _db_ProgramRating.loadIndex();
                     //
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
@@ -1443,6 +1538,15 @@ namespace EpgTimer.UserCtrlView
                             {
                                 _searchLogItems.Add(logItem1);
                             }
+                        }
+                        if (!_bgw_UpdateSearchResults.IsBusy)
+                        {
+                            // 評価は、別のタブや他のPCで変わっていることがあるので、毎回付け直す
+                            if (ratingChangedCount1 != _ratingChangedCount)
+                            {
+                                ratingIndex1 = _db_ProgramRating.loadIndex();   // 読んでいる間に、評価が変えられた
+                            }
+                            reflectRatings(_searchLogItems, ratingIndex1);
                         }
                         //
                         if (_isEpgUpdated)
@@ -1900,6 +2004,14 @@ namespace EpgTimer.UserCtrlView
 
         private void listView_Result_KeyDown(object sender, KeyEventArgs e)
         {
+            int? rating1;
+            if (RatingComboBox.isRatingKey(e, out rating1))
+            {
+                changeRating(rating1);
+                e.Handled = true;
+                return;
+            }
+            //
             switch (e.Key)
             {
                 case Key.S:
@@ -2066,7 +2178,7 @@ namespace EpgTimer.UserCtrlView
 
         void resultItem_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (Keyboard.Modifiers == ModifierKeys.None)
+            if (Keyboard.Modifiers == ModifierKeys.None && !RatingComboBox.isSourceOf(e))
             {
                 openReserveDialog();
             }

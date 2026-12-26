@@ -44,6 +44,12 @@
                     <CheckBox   DockPanel.Dock="Top" Name="checkBox_RecStatus_Cancelled" Margin="3" IsChecked="True" Click="checkBox_RecStatus_Click">放送中止</CheckBox>
                     <CheckBox   DockPanel.Dock="Top" Name="checkBox_RecStatus_Unkown" Margin="3" IsChecked="True" Click="checkBox_RecStatus_Click">不明</CheckBox>
                 </StackPanel>
+                <DockPanel DockPanel.Dock="Top" Background="#E6E6E6">
+                    <Label VerticalContentAlignment="Center" FontSize="13.333" Margin="18,0,0,0">評価</Label>
+                </DockPanel>
+                <CheckBox DockPanel.Dock="Top" x:Name="checkBox_NotRatedAfterOnly" Margin="3" ToolTip="「録画完了」「録画異常」「視聴済み」のうち、見た後の評価を付けていない番組だけを検索します">
+                    <TextBlock TextWrapping="Wrap">見た後の評価がまだ</TextBlock>
+                </CheckBox>
                 <DockPanel DockPanel.Dock="Top" Height="27" Margin="0,5,0,0">
                     <Label DockPanel.Dock="Left" Width="60" Background="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">表示数</Label>
                     <TextBox Name="textBox_ResultLimit" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" KeyDown="textBox_ResultLimit_KeyDown">50</TextBox>
@@ -118,7 +124,7 @@
             <RichTextBox x:Name="richTextBox_ExtInfo_text_char" BorderBrush="Yellow" TextChanged="richTextBox_ExtInfo_text_char_TextChanged"/>
         </DockPanel>
         <!-- 検索結果ListView -->
-        <local:ListViewSrt x:Name="listView_RecLog"  SelectionMode="Extended" ItemsSource="{Binding}" AllowDrop="False" BorderThickness="3,1,1,3" SelectionChanged="listView_RecLog_SelectionChanged">
+        <local:ListViewSrt x:Name="listView_RecLog" InputMethod.IsInputMethodEnabled="False" SelectionMode="Extended" ItemsSource="{Binding}" AllowDrop="False" BorderThickness="3,1,1,3" SelectionChanged="listView_RecLog_SelectionChanged">
             <ListView.Resources>
                 <ContextMenu x:Key="itemMenu" x:Name="menu_RecLog">
                     <!--<MenuItem x:Name="menu_RecLog_Play" Header="再生(_P) [W-Click],[Ctrl+P]" Click="menu_RecLog_Play_Click" IsEnabled="{Binding isRecFileExist}"/>-->
@@ -139,6 +145,7 @@
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                     <Setter Property="ContextMenu" Value="{DynamicResource itemMenu}" />
+                    <Setter Property="InputMethod.IsInputMethodEnabled" Value="False" />
                     <Setter Property="Height" Value="19" />
                     <Setter Property="BorderThickness" Value="5,0,0,1" />
                     <Setter Property="BorderBrush" Value="{Binding borderBrush}" />
@@ -163,6 +170,16 @@
                         <GridViewColumn.Header>
                             <GridViewColumnHeader Content="ステータス" Tag="recodeStatus" HorizontalContentAlignment="Center" />
                         </GridViewColumn.Header>
+                    </GridViewColumn>
+                    <GridViewColumn Width="44">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader Content="評価" HorizontalContentAlignment="Center" Tag="ratingSortKey"/>
+                        </GridViewColumn.Header>
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <local:RatingComboBox RatingText="{Binding Path=rating}" ItemsSource="{Binding Path=ratingLabels}" ToolTip="{Binding Path=ratingToolTip}" RatingSelected="changeRating" Margin="-6,0"/>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
                     </GridViewColumn>
                     <GridViewColumn Width="35">
                         <GridViewColumn.Header>

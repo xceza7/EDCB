@@ -112,6 +112,7 @@
     <Compile Include="Common\DBBase.cs" />
     <Compile Include="Common\DB_EpgEventInfo.cs" />
     <Compile Include="Common\DB_EpgSearchKeyInfo.cs" />
+    <Compile Include="Common\DB_ProgramRating.cs" />
     <Compile Include="Common\DB_RecLog.cs" />
     <Compile Include="Common\DB_SearchLog.cs" />
     <Compile Include="Common\TitleMatcher.cs" />
@@ -120,6 +121,7 @@
     <Compile Include="Common\DB_SearchLogResult.cs" />
     <Compile Include="Common\DB_SearchLogTab.cs" />
     <Compile Include="DefineClass\IDBRecord.cs" />
+    <Compile Include="DefineClass\ProgramRatingItem.cs" />
     <Compile Include="DefineClass\RecLogItem.cs" />
     <Compile Include="DefineClass\SearchLogItem.cs" />
     <Compile Include="DefineClass\SearchLogResultItem.cs" />
@@ -291,6 +293,9 @@
       <DependentUpon>SetEpgView.xaml</DependentUpon>
     </Compile>
     <Compile Include="DefineClass\TunerSelectInfo.cs" />
+    <Compile Include="UserCtrlView\RatingComboBox.xaml.cs">
+      <DependentUpon>RatingComboBox.xaml</DependentUpon>
+    </Compile>
     <Compile Include="UserCtrlView\SearchLogTabItem.xaml.cs">
       <DependentUpon>SearchLogTabItem.xaml</DependentUpon>
     </Compile>
@@ -543,6 +548,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="UserCtrlView\PresetEditor.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UserCtrlView\RatingComboBox.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

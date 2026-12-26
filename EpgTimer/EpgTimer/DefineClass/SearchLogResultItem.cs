@@ -745,6 +745,33 @@ namespace EpgTimer.DefineClass
         bool _confirmed = false;
 
         /// <summary>
+        /// 見る前の評価(DBのprogramRating)。nullは未評価
+        ///  ListViewItem Property
+        /// </summary>
+        public int? rating
+        {
+            get { return this._rating; }
+            set
+            {
+                if (this._rating != value)
+                {
+                    this._rating = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+        int? _rating = null;
+
+        /// <summary>
+        /// 評価の選択肢
+        ///  ListViewItem Property
+        /// </summary>
+        public string[] ratingLabels
+        {
+            get { return ProgramRatingItem.getLabels(false); }
+        }
+
+        /// <summary>
         /// ListViewへの表示または非表示を指示
         /// </summary>
         public bool isVisible

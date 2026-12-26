@@ -107,6 +107,7 @@ namespace EpgTimer.DefineClass
             {
                 this._recodeStatus = value;
                 NotifyPropertyChanged();
+                NotifyPropertyChanged("ratingLabels");
             }
         }
         RecodeStatuses _recodeStatus = RecodeStatuses.NONE;
@@ -193,6 +194,83 @@ namespace EpgTimer.DefineClass
             set { _comment = value; }
         }
         string _comment = string.Empty;
+
+        /// <summary>
+        /// 評価(DBのprogramRating)。nullは未評価
+        /// </summary>
+        public ProgramRatingItem programRating
+        {
+            get { return _programRating; }
+            set
+            {
+                _programRating = value;
+                NotifyPropertyChanged("rating");
+                NotifyPropertyChanged("ratingToolTip");
+            }
+        }
+        ProgramRatingItem _programRating = null;
+
+        /// <summary>
+        /// この番組に付ける評価は、見た後の評価か。まだ見ることができない番組なら、見る前の評価
+        /// </summary>
+        public bool isRatedAfterViewing
+        {
+            get
+            {
+                return recodeStatus != RecodeStatuses.予約済み
+                    && recodeStatus != RecodeStatuses.無効登録
+                    && recodeStatus != RecodeStatuses.放送中止;
+            }
+        }
+
+        /// <summary>
+        /// 評価の選択肢
+        ///  ListViewItem Property
+        /// </summary>
+        public string[] ratingLabels
+        {
+            get { return ProgramRatingItem.getLabels(isRatedAfterViewing); }
+        }
+
+        /// <summary>
+        /// ListViewItem Property
+        /// </summary>
+        public string rating
+        {
+            get { return programRating == null ? null : ProgramRatingItem.getText(programRating.ratingBefore, programRating.ratingAfter); }
+        }
+
+        /// <summary>
+        /// ListViewItem Sort Property
+        /// </summary>
+        public int ratingSortKey
+        {
+            get
+            {
+                if (programRating == null) { return 0; }
+                // 同じ評価なら、見た後の評価を上とする
+                return (programRating.ratingAfter * 2 + 1) ?? (programRating.ratingBefore * 2) ?? 0;
+            }
+        }
+
+        /// <summary>
+        /// ListViewItem Property
+        /// </summary>
+        public string ratingToolTip
+        {
+            get
+            {
+                if (programRating == null || programRating.isEmpty) { return null; }
+                return "見る前の評価：" + getRatingText(programRating.ratingBefore, programRating.ratedBefore)
+                    + "\n見た後の評価：" + getRatingText(programRating.ratingAfter, programRating.ratedAfter);
+            }
+        }
+
+        static string getRatingText(int? rating0, DateTime? rated0)
+        {
+            if (rating0 == null) { return "なし"; }
+            return rating0 + (rated0 == null ? null : "（" + rated0.Value.ToString("yyyy/MM/dd") + "）");
+        }
 
         public string tvStationName
         {

@@ -162,6 +162,35 @@
                     </ListItem>
                     <ListItem>
                         <Paragraph>
+                            評価
+                        </Paragraph>
+                        <List MarkerStyle="LowerRoman">
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    「評価」列をクリックして、見る前の評価（期待）を選びます。番組を選んで、キーの1～5で付け、0で取り消すこともできます。複数の番組を選択している時は、そのどれかの「評価」列で選ぶと、まとめて付けられます（キーも同じ）。<LineBreak />
+                                    目安は、5＝ぜひ見たい、4＝見たい、3＝どちらでもよい、2＝あまり見たくない、1＝興味がない、です。空欄は未評価です。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    1と2を付けると、同時にチェック済みになります。チェック済みを非表示にしている時は、次の番組が選択されます。3～5ではチェックは変わりません。取り消しても、チェックは外れません。<LineBreak />
+                                    「もう見た」「時間が合わない」などで見送る番組は、評価せずにチェックだけ付けると、「興味がない」と区別できます。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    評価は番組ごとに1つです。同じ番組が複数の検索ログにあれば、どれにも同じ評価が表示されます。検索結果や録画ログを削除しても、評価は残ります。
+                                </Paragraph>
+                            </ListItem>
+                            <ListItem Margin="0,5,0,5">
+                                <Paragraph>
+                                    評価した放送そのものを録画すると、録画ログに引き継がれ、見た後の評価に直せます（別の日の再放送には引き継ぎません）。詳しくは、「録画ログ」タブの「設定」を開いた欄のHOWTO（８－４．評価）を参照してください。
+                                </Paragraph>
+                            </ListItem>
+                        </List>
+                    </ListItem>
+                    <ListItem>
+                        <Paragraph>
                             検索結果の右クリックメニュー
                         </Paragraph>
                         <Paragraph>

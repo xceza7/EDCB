@@ -114,8 +114,9 @@ namespace EpgTimer.Common
             return searchWordList1;
         }
 
+        /// <param name="isNotRatedAfterOnly0">見た後の評価を付けていない番組だけに絞る（seach()を参照）</param>
         public List<RecLogItem> search_Like(string searchWord0, RecLogItem.RecodeStatuses recodeStatuse0, searchColumns searchColumn0 = searchColumns.title,
-          int count0 = 50, EpgContentInfo epgContentInfo0 = null)
+          int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isNotRatedAfterOnly0 = false)
         {
             try
             {
@@ -124,7 +125,7 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        return search_Like(cmd1, searchWord0, recodeStatuse0, searchColumn0, count0, epgContentInfo0);
+                        return search_Like(cmd1, searchWord0, recodeStatuse0, searchColumn0, count0, epgContentInfo0, isNotRatedAfterOnly0);
                     }
                 }
             }
@@ -137,7 +138,7 @@ namespace EpgTimer.Common
         }
 
         public List<RecLogItem> search_Like(SqlCommand cmd0, string searchWord0, RecLogItem.RecodeStatuses recodeStatuse0, searchColumns searchColumn0 = searchColumns.title,
-            int count0 = 50, EpgContentInfo epgContentInfo0 = null)
+            int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isNotRatedAfterOnly0 = false)
         {
             List<string> searchWordList1 = getSearchWordList(searchWord0);
             StringBuilder sb1 = new StringBuilder();
@@ -179,7 +180,7 @@ namespace EpgTimer.Common
                 }
                 sb1.Append("(" + sb2.ToString() + ")");
             }
-            return seach(sb1.ToString(), recodeStatuse0, count0, cmd0, epgContentInfo0);
+            return seach(sb1.ToString(), recodeStatuse0, count0, cmd0, epgContentInfo0, isNotRatedAfterOnly0);
         }
 
         /// <summary>
@@ -262,7 +263,8 @@ namespace EpgTimer.Common
         }
 
         public List<RecLogItem> search_Fulltext(SqlCommand cmd0, string searchWord0, RecLogItem.RecodeStatuses recodeStatuse0,
-         searchColumns searchColumn0 = searchColumns.title, int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isFreetext0 = false)
+         searchColumns searchColumn0 = searchColumns.title, int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isFreetext0 = false,
+         bool isNotRatedAfterOnly0 = false)
         {
             List<string> searchWordList1;
             if (isFreetext0)
@@ -274,7 +276,7 @@ namespace EpgTimer.Common
                 searchWordList1 = getSearchWordList(searchWord0);
             }
             string searchWordQuery_Fulltext1 = getSearchWordQuery_Fulltext(searchColumn0, searchWordList1, isFreetext0);
-            return seach(searchWordQuery_Fulltext1, recodeStatuse0, count0, cmd0, epgContentInfo0);
+            return seach(searchWordQuery_Fulltext1, recodeStatuse0, count0, cmd0, epgContentInfo0, isNotRatedAfterOnly0);
         }
 
         /// <summary>
@@ -283,9 +285,11 @@ namespace EpgTimer.Common
         /// <param name="searchWord0"></param>
         /// <param name="searchColumn0">複数選択可</param>
         /// <param name="count0"></param>
+        /// <param name="isNotRatedAfterOnly0">見た後の評価を付けていない番組だけに絞る（seach()を参照）</param>
         /// <returns>新しいもの順</returns>
         public List<RecLogItem> search_Fulltext(string searchWord0, RecLogItem.RecodeStatuses recodeStatuse0,
-            searchColumns searchColumn0 = searchColumns.title, int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isFreetext0 = false)
+            searchColumns searchColumn0 = searchColumns.title, int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isFreetext0 = false,
+            bool isNotRatedAfterOnly0 = false)
         {
             try
             {
@@ -294,7 +298,7 @@ namespace EpgTimer.Common
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
-                        return search_Fulltext(cmd1, searchWord0, recodeStatuse0, searchColumn0, count0, epgContentInfo0, isFreetext0);
+                        return search_Fulltext(cmd1, searchWord0, recodeStatuse0, searchColumn0, count0, epgContentInfo0, isFreetext0, isNotRatedAfterOnly0);
                     }
                 }
             }
@@ -390,9 +394,17 @@ namespace EpgTimer.Common
             return query1.ToString();
         }
 
-        List<RecLogItem> seach(string searchWordQuery0, RecLogItem.RecodeStatuses recodeStatuse0, int count0, SqlCommand cmd0, EpgContentInfo epgContentInfo0)
+        /// <param name="isNotRatedAfterOnly0">
+        /// 見た後の評価を付けていない番組だけに絞る。見ることができる番組（録画完了・録画異常・視聴済み）だけを対象にする
+        /// </param>
+        List<RecLogItem> seach(string searchWordQuery0, RecLogItem.RecodeStatuses recodeStatuse0, int count0, SqlCommand cmd0, EpgContentInfo epgContentInfo0,
+            bool isNotRatedAfterOnly0 = false)
         {
             List<RecLogItem> itemList1 = new List<RecLogItem>();
+            if (isNotRatedAfterOnly0)
+            {
+                recodeStatuse0 &= RecLogItem.RecodeStatuses.録画完了 | RecLogItem.RecodeStatuses.録画異常 | RecLogItem.RecodeStatuses.視聴済み;
+            }
             if (recodeStatuse0 == RecLogItem.RecodeStatuses.NONE) { return itemList1; }
             //
             StringBuilder query1 = new StringBuilder();
@@ -414,6 +426,11 @@ namespace EpgTimer.Common
                     where1.Append(" AND ");
                 }
                 where1.Append("(" + searchWordQuery0 + ")");
+            }
+            if (isNotRatedAfterOnly0)
+            {
+                // TOPで件数を切る前に絞る。状態の条件は、必ず有る（上で絞っているので、ALLにはならない）
+                where1.Append(" AND " + DB_ProgramRating.getQuery_NotRatedAfter(DB_EpgEventInfo.TABLE_NAME_ABBR));
             }
             if (0 < where1.Length)
             {
@@ -956,6 +973,37 @@ namespace EpgTimer.Common
             item0.epgEventInfoID = db_EpgEventInfo.insert(item0.epgEventInfoR);
 
             return base.insert_(item0);
+        }
+
+        /// <summary>
+        /// 「録画完了」の録画ログを「視聴済み」にする。
+        /// 一覧を表示した後に他のPCで変わった内容（コメントなど）を戻さないよう、状態の列だけを変える
+        /// </summary>
+        /// <returns>変えた件数。失敗したら-1</returns>
+        public int updateRecorded2Viewed(ICollection<long> ids0)
+        {
+            if (ids0.Count == 0) { return 0; }
+            //
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        cmd1.CommandText = "UPDATE " + tableName + " SET " + COLUMN_recodeStatus + "=" + (int)RecLogItem.RecodeStatuses.視聴済み +
+                            " WHERE " + COLUMN_recodeStatus + "=" + (int)RecLogItem.RecodeStatuses.録画完了 +
+                            " AND " + COLUMN_ID + " IN (" + string.Join(",", ids0) + ")";
+                        return cmd1.ExecuteNonQuery();
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                System.Diagnostics.Trace.WriteLine(ex0);
+            }
+
+            return -1;
         }
 
         public void updateEpg(EpgEventInfoR item0)
