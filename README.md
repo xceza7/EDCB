@@ -31,6 +31,6 @@ EPGTimerに以下の機能を追加
 
 　3. AIチャット
 
-　AIチャットで「検索ログ」の一覧を表示させることなどができます。
-　Claude Codeのremote-controlを使えば、スマホからアクセスすることも可能です。
-　詳細はTools/EdcbLogMcpディレクトリのREADME.mdを参照してください。
+　AIチャットで「検索ログ」の一覧を表示させることなどができます。  
+　Claude Code(有料)やGoogle Antigravity(無料)のremote-controlを使えば、スマホからアクセスすることも可能です。  
+　詳細は[EdcbLogMcp/README](./Tools/EdcbLogMcp/README.md)を参照してください。  
