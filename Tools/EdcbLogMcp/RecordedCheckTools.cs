@@ -20,14 +20,15 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class RecordedCheckTools
     {
-        const int MaxLimit = 200;
         readonly EdcbDb _db;
         readonly RecLogIndex _index;
+        readonly SrvConnection _srv;
 
-        public RecordedCheckTools(EdcbDb db, RecLogIndex index)
+        public RecordedCheckTools(EdcbDb db, RecLogIndex index, SrvConnection srv)
         {
             _db = db;
             _index = index;
+            _srv = srv;
         }
 
         sealed class Target
@@ -37,6 +38,8 @@ namespace EdcbLogMcp
             public string Title;
             public int[] Genre;
             public string Description;
+            public bool HasStart;
+            public long ServiceKey;
         }
 
         sealed class Found
@@ -105,16 +108,21 @@ namespace EdcbLogMcp
                      "ids を省略すると、放送が終わっていない未チェックの番組のうち、状態が statuses のもの" +
                      "(状態が NONE でも、録画ログ照合で statuses の状態の同じ番組が見つかるものを含む)が対象。" +
                      "apply=false(既定)は、対象を返すだけで書き込まない。利用者がチェックを頼んでいれば apply=true にする。" +
+                     "matched は対象の総数で、results は、そのうちの limit 件。apply=true は、limit に関係なく、matched の全てをチェック済みにする。" +
                      "EpgTimer が開いている場合は、検索ログを読み直すよう、利用者に伝える。")]
         public async Task<string> SearchLogMarkChecked(
             [Description("true で実際にチェック済みにする。false(既定)は対象の確認だけ")] bool apply = false,
             [Description("検索ログのID。省略すると、全ての検索ログ")] long? searchLogId = null,
             [Description("対象にする状態。省略時は「" + DefaultMarkStatuses + "」。録画異常・不明は、頼まれた時だけ加える")] string statuses = null,
             [Description("この検索結果のIDだけを、状態に関係なくチェック済みにする(利用者が番組を指定した時)。指定すると searchLogId と statuses は使わない")] long[] ids = null,
+            [Description("results に返す件数(1〜200、既定10)。返す件数だけで、チェックは、matched の全てに付ける")] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
         {
             try
             {
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
+                offset = Math.Max(0, offset);
                 if (ids != null)
                 {
                     long[] wanted = ids.Distinct().ToArray();
@@ -169,6 +177,7 @@ namespace EdcbLogMcp
                     ? await _db.MarkCheckedAsync(matched.Select(m => m.c.Target.Id).ToList(), ct).ConfigureAwait(false)
                     : new List<long>();
 
+                List<(Candidate c, int status, Found recLog)> page = matched.Skip(offset).Take(limit).ToList();
                 return Out.Json(new
                 {
                     applied = apply,
@@ -176,7 +185,10 @@ namespace EdcbLogMcp
                     matched = matched.Count,
                     marked = apply ? changed.Count : (int?)null,
                     remainingUnchecked = candidates.Count - matched.Count,
-                    results = matched.Select(m => new
+                    offset,
+                    count = page.Count,
+                    nextOffset = Out.NextOffset(matched.Count, offset, page.Count),
+                    results = page.Select(m => new
                     {
                         id = m.c.Target.Id,
                         searchLogId = m.c.SearchLogId,
@@ -204,14 +216,22 @@ namespace EdcbLogMcp
         public async Task<string> SearchLogCheckRecorded(
             [Description("検索ログのID(search_log_list の id)")] long searchLogId,
             [Description("返す番組。found=状態が付くものだけ(既定)、notFound=記録なしのままのものだけ、all=全て")] string show = "found",
+            [Description(ProgramFilter.TitleDescription)] string title = null,
+            [Description(ProgramFilter.StationDescription)] string station = null,
+            [Description(ProgramFilter.NetworkDescription)] string network = null,
+            [Description(ProgramFilter.GenreDescription)] int[] genre = null,
+            [Description(TimeFilter.FromDescription)] string from = null,
+            [Description(TimeFilter.ToDescription)] string to = null,
+            [Description(TimeFilter.DaysDescription)] string days = null,
+            [Description(TimeFilter.TimeDescription)] string time = null,
             [Description("対象にする番組。notEnded=放送が終わっていない番組だけ(既定)、ended=放送が終わった番組だけ(頼まれた時だけ)、all=全て")] string broadcast = null,
-            [Description("件数(1〜200、既定100)")] int limit = 100,
-            [Description("読み飛ばす件数(既定0)")] int offset = 0,
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
                 string show1 = (show ?? "").Trim().ToLowerInvariant();
                 if (show1.Length == 0) { show1 = "found"; }
@@ -222,8 +242,12 @@ namespace EdcbLogMcp
                 SearchLogTools.ParseBroadcast(broadcast, out string broadcastFilter, out string scope, out string broadcastError);
                 if (broadcastError != null) { return Out.Error(broadcastError); }
 
-                List<Target> targets = await _db.QueryAsync(
-                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char " +
+                List<SrvConnection.Channel> channels = _srv.TryLoadChannels(out string stationError);
+                ProgramFilter filter = ProgramFilter.Create(title, station, network, genre, from, to, days, time,
+                    () => channels ?? throw new InvalidOperationException("放送局で絞るには、EpgTimerSrv への接続が必要です: " + stationError));
+
+                List<Target> targets = (await _db.QueryAsync(
+                    "SELECT slr.ID, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char, eei.StartTimeFlag, " + SearchLogTools.ServiceColumns + " " +
                     "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID " +
                     "WHERE slr.searchLogID = @logId AND slr.confirmed = 0 AND slr.recodeStatus = 0" +
                     (broadcastFilter == null ? "" : " AND " + broadcastFilter) +
@@ -235,9 +259,12 @@ namespace EdcbLogMcp
                         Title = r.IsDBNull(2) ? string.Empty : r.GetString(2),
                         Genre = Genre.ParseLevel1(r.GetValue(3)),
                         Description = r.IsDBNull(4) ? string.Empty : r.GetString(4),
+                        HasStart = SearchLogTools.Flag(r, 5),
+                        ServiceKey = SearchLogTools.ReadServiceKey(r, 6),
                     }, ct,
                     new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId },
-                    SearchLogTools.NowParameter()).ConfigureAwait(false);
+                    SearchLogTools.NowParameter()).ConfigureAwait(false))
+                    .Where(t => filter.IsMatch(t.Title, t.HasStart ? t.Start : null, t.ServiceKey, () => t.Genre)).ToList();
 
                 Dictionary<long, Found> found = await JudgeAsync(targets, ct).ConfigureAwait(false);
 
@@ -249,6 +276,7 @@ namespace EdcbLogMcp
                 }
 
                 List<Target> listed = targets.Where(t => show1 == "all" || (show1 == "found" ? found.ContainsKey(t.Id) : !found.ContainsKey(t.Id))).ToList();
+                Dictionary<long, string> stationNames = SearchLogTools.StationNames(channels);
                 var rows = listed.Skip(offset).Take(limit).Select(t =>
                 {
                     found.TryGetValue(t.Id, out Found f);
@@ -257,6 +285,7 @@ namespace EdcbLogMcp
                         id = t.Id,
                         start = Out.Time(t.Start),
                         title = t.Title,
+                        station = stationNames.GetValueOrDefault(t.ServiceKey),
                         status = f == null ? "NONE" : Status.Name(f.Status),
                         noGenre = t.Genre.Length == 0 ? true : (bool?)null,
                         recLog = f == null ? null : new { id = f.RecLogId, start = Out.Time(f.Start), title = f.Title },
@@ -276,6 +305,10 @@ namespace EdcbLogMcp
                     total = listed.Count,
                     offset,
                     count = rows.Count,
+                    nextOffset = Out.NextOffset(listed.Count, offset, rows.Count),
+                    breakdown = !Breakdown.IsNeeded(listed.Count, offset, rows.Count) ? null :
+                        Breakdown.Of(listed.Select(t => (t.HasStart ? t.Start : (DateTime?)null, t.ServiceKey, t.Genre)).ToList()),
+                    stationError,
                     results = rows,
                 });
             }

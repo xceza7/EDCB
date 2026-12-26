@@ -17,7 +17,6 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class ReserveListTools
     {
-        const int MaxLimit = 200;
         const int MaxServices = 20;
         const int Recorded = (int)(RecStatus.録画完了 | RecStatus.視聴済み);
         const string DayNames = "日月火水木金土";
@@ -34,28 +33,55 @@ namespace EdcbLogMcp
         [McpServerTool(Name = "reserve_list", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
         [Description("EpgTimerSrv の予約一覧(これから録画する番組)を、開始時刻の順に返す。読むだけで、何も変更しない。" +
                      "warning があれば利用者に伝える(チューナー不足で録画できない等)。" +
-                     "「予約のうち録画済みのものは?」と聞かれた時は checkRecorded=true にする。recorded が付いた番組は、録画ログに録画済みの同じ番組がある。" +
+                     "「録画できない予約は?」と聞かれた時は show=warning、「予約のうち録画済みのものは?」と聞かれた時は show=recorded にする。recorded が付いた番組は、録画ログに録画済みの同じ番組がある。" +
                      "ただし recorded.episodeUnknown=true は、予約の番組名に話数も副題も無く、番組の説明も違うので、どの回か分からないもの。連続番組なら別の回のことが多いので、「録画済み」とは言わず、別の回かもしれないと伝える。" +
                      "kind が「キーワード予約」の予約は、消しても条件に合う限りサーバーが作り直すので、録画しないなら「無効」にするよう案内する。")]
         public async Task<string> ReserveList(
+            [Description("返す予約。all=全て(既定)、warning=警告のあるもの(チューナー不足など)だけ、recorded=録画済みの同じ番組があるものだけ(checkRecorded=true とみなす)、disabled=無効のものだけ")] string show = "all",
+            [Description(ProgramFilter.TitleDescription)] string title = null,
+            [Description(ProgramFilter.StationDescription)] string station = null,
+            [Description(ProgramFilter.NetworkDescription)] string network = null,
+            [Description(ProgramFilter.GenreDescription)] int[] genre = null,
+            [Description(TimeFilter.FromDescription)] string from = null,
+            [Description(TimeFilter.ToDescription)] string to = null,
+            [Description(TimeFilter.DaysDescription)] string days = null,
+            [Description(TimeFilter.TimeDescription)] string time = null,
             [Description("true で、同じ番組が録画済み(録画完了・視聴済み)かを、録画ログと照合する。既定 false")] bool checkRecorded = false,
             [Description("true で、録画設定(優先度、マージン、録画フォルダ、録画後の動作など)も返す。既定 false")] bool includeSettings = false,
-            [Description("件数(1〜200、既定100)")] int limit = 100,
-            [Description("読み飛ばす件数(既定0)")] int offset = 0,
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
+
+                show = string.IsNullOrWhiteSpace(show) ? "all" : show.Trim().ToLowerInvariant();
+                if (!new[] { "all", "warning", "recorded", "disabled" }.Contains(show))
+                {
+                    return Out.Error("show は all / warning / recorded / disabled のどれかで指定してください: " + show);
+                }
 
                 CtrlCmdUtil cmd = _srv.Create();
                 List<ReserveData> reserves = EnumReserve(cmd);
 
-                Dictionary<uint, (RecEntry Entry, bool EpisodeUnknown)> recorded = null;
-                if (checkRecorded) { recorded = await FindRecordedAsync(cmd, reserves, ct).ConfigureAwait(false); }
+                ProgramFilter filter = ProgramFilter.Create(title, station, network, genre, from, to, days, time, () => SrvConnection.LoadChannels(cmd));
 
-                var rows = reserves.Skip(offset).Take(limit).Select(r =>
+                // 予約には無い、ジャンルと番組の説明は、必要な時だけサーバーの番組情報から取る
+                Dictionary<ulong, EpgEventInfo> events = checkRecorded || show == "recorded" || filter.UsesGenre ? LoadEvents(cmd, reserves) : null;
+                EpgEventInfo Info(ReserveData r) { return IsEpgReserve(r) && events != null && events.TryGetValue(EventKey(r), out EpgEventInfo e) ? e : null; }
+                int[] GenreOf(ReserveData r) { return Genre.Level1(Info(r)?.ContentInfo?.nibbleList); }
+
+                Dictionary<uint, (RecEntry Entry, bool EpisodeUnknown)> recorded = null;
+                if (checkRecorded || show == "recorded") { recorded = await FindRecordedAsync(reserves, Info, ct).ConfigureAwait(false); }
+
+                // 無効の予約は、録画しないものなので、警告とはみなさない
+                bool HasWarning(ReserveData r) { return r.RecSetting.IsEnable && ReserveTools.Warning(r) != null; }
+                List<ReserveData> listed = reserves.Where(r =>
+                    (show == "all" || (show == "warning" ? HasWarning(r) : show == "disabled" ? !r.RecSetting.IsEnable : recorded.ContainsKey(r.ReserveID))) &&
+                    filter.IsMatch(r.Title, r.StartTime, ServiceKeyOf(r), () => GenreOf(r))).ToList();
+                var rows = listed.Skip(offset).Take(limit).Select(r =>
                 {
                     (RecEntry Entry, bool EpisodeUnknown) found = default;
                     recorded?.TryGetValue(r.ReserveID, out found);
@@ -75,13 +101,26 @@ namespace EdcbLogMcp
                     };
                 }).ToList();
 
+                object breakdown = null;
+                if (Breakdown.IsNeeded(listed.Count, offset, rows.Count))
+                {
+                    // 番組情報を読めなければ、ジャンルの内訳だけを省く
+                    if (events == null) { try { events = LoadEvents(cmd, reserves); } catch (InvalidOperationException) { } }
+                    breakdown = Breakdown.Of(listed.Select(r => ((DateTime?)r.StartTime, ServiceKeyOf(r), GenreOf(r))).ToList());
+                }
+
                 return Out.Json(new
                 {
-                    total = reserves.Count,
-                    disabled = reserves.Count(r => !r.RecSetting.IsEnable),
+                    reserveCount = reserves.Count,
+                    disabledCount = reserves.Count(r => !r.RecSetting.IsEnable),
+                    warningCount = reserves.Count(HasWarning),
                     recordedCount = recorded?.Count,
+                    show,
+                    total = listed.Count,
                     offset,
                     count = rows.Count,
+                    nextOffset = Out.NextOffset(listed.Count, offset, rows.Count),
+                    breakdown,
                     reserves = rows,
                 });
             }
@@ -97,20 +136,40 @@ namespace EdcbLogMcp
                      "matchCount は、条件に合う、放送が終わっていない番組の数。reserves は、条件に合う番組の、今ある予約(手動で入れた予約も含む)。" +
                      "enabled=false の登録は、予約を作らない(matchCount は、有効にした場合の数)。")]
         public Task<string> AutoAddList(
+            [Description("登録の検索語・メモ・番組名に含まれる語で絞る。空白で区切ると、全てを含むもの。「|」で区切ると、どれかを含むもの")] string keyword = null,
+            [Description("返す登録。all=全て(既定)、enabled=有効のものだけ、disabled=無効のものだけ、noMatch=条件に合う番組が無い(matchCount が 0 の)キーワード自動予約登録だけ")] string show = "all",
             [Description("true で、録画設定(優先度、マージン、録画フォルダ、録画後の動作など)も返す。既定 false")] bool includeSettings = false,
-            [Description("keywordRules の件数(1〜200、既定50)")] int limit = 50,
-            [Description("keywordRules の読み飛ばす件数(既定0)")] int offset = 0)
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
+
+                string[] shows = { "all", "enabled", "disabled", "noMatch" };
+                show = string.IsNullOrWhiteSpace(show) ? "all" : shows.FirstOrDefault(s => s.Equals(show.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (show == null) { return Task.FromResult(Out.Error("show は " + string.Join(" / ", shows) + " のどれかで指定してください。")); }
+                var words = new WordFilter(keyword, "keyword");
 
                 CtrlCmdUtil cmd = _srv.Create();
                 var rules = new List<EpgAutoAddData>();
                 Check(cmd.SendEnumEpgAutoAdd(ref rules), "キーワード自動予約登録");
                 var programRules = new List<ManualAutoAddData>();
                 Check(cmd.SendEnumManualAdd(ref programRules), "プログラム自動予約登録");
+                int keywordCount = rules.Count, programCount = programRules.Count;
+                int disabledCount = rules.Count(r => r.searchInfo.keyDisabledFlag != 0) + programRules.Count(r => r.keyDisabledFlag != 0);
+
+                bool IsShown(byte disabledFlag) { return show == "all" || show == "noMatch" || (disabledFlag == 0) == (show == "enabled"); }
+                rules = rules.Where(r => IsShown(r.searchInfo.keyDisabledFlag) && words.IsMatch(r.searchInfo.andKey, r.searchInfo.note)).ToList();
+                programRules = programRules.Where(r => show != "noMatch" && IsShown(r.keyDisabledFlag) && words.IsMatch(r.title)).ToList();
+                if (show == "noMatch")
+                {
+                    List<List<EpgEventInfo>> all = Search(cmd, rules);
+                    if (all == null) { return Task.FromResult(Out.Error("条件に合う番組を、サーバーで検索できませんでした。少し待ってから、もう一度実行してください。")); }
+                    rules = rules.Where((r, i) => all[i].All(IsOver)).ToList();
+                }
+
                 List<ReserveData> reserves = EnumReserve(cmd);
                 var services = new List<EpgServiceInfo>();
                 Check(cmd.SendEnumService(ref services), "サービス一覧");
@@ -118,7 +177,9 @@ namespace EdcbLogMcp
                     .GroupBy(s => (long)ServiceKey(s.ONID, s.TSID, s.SID))
                     .ToDictionary(g => g.Key, g => g.First().service_name);
 
+                // 2種類の登録を、キーワード、プログラムの順に並べて、続けて数える
                 List<EpgAutoAddData> page = rules.Skip(offset).Take(limit).ToList();
+                List<ManualAutoAddData> programPage = programRules.Skip(Math.Max(0, offset - rules.Count)).Take(limit - page.Count).ToList();
                 List<List<EpgEventInfo>> hits = Search(cmd, page);
                 ILookup<ulong, ReserveData> reserveByEvent = reserves.Where(IsEpgReserve).ToLookup(EventKey);
 
@@ -157,7 +218,7 @@ namespace EdcbLogMcp
                     };
                 }).ToList();
 
-                var programRows = programRules.Select(rule => new
+                var programRows = programPage.Select(rule => new
                 {
                     id = rule.dataID,
                     enabled = rule.keyDisabledFlag == 0,
@@ -172,9 +233,14 @@ namespace EdcbLogMcp
 
                 return Task.FromResult(Out.Json(new
                 {
-                    total = rules.Count,
+                    total = rules.Count + programRules.Count,
+                    keywordCount,
+                    programCount,
+                    disabledCount,
+                    show,
                     offset,
-                    count = keywordRows.Count,
+                    count = keywordRows.Count + programRows.Count,
+                    nextOffset = Out.NextOffset(rules.Count + programRules.Count, offset, keywordRows.Count + programRows.Count),
                     searchFailed = TrueOrNull(hits == null),
                     keywordRules = keywordRows,
                     programRules = programRows,
@@ -186,10 +252,9 @@ namespace EdcbLogMcp
             }
         }
 
-        /// <summary>予約の番組と同じ番組が、録画済みかを調べる。あった予約だけを返す(キーは予約ID)。</summary>
-        async Task<Dictionary<uint, (RecEntry Entry, bool EpisodeUnknown)>> FindRecordedAsync(CtrlCmdUtil cmd, List<ReserveData> reserves, CancellationToken ct)
+        /// <summary>予約の番組の、サーバーの番組情報(キーは EventKey)。番組表に無い番組は、含まれない</summary>
+        static Dictionary<ulong, EpgEventInfo> LoadEvents(CtrlCmdUtil cmd, List<ReserveData> reserves)
         {
-            // ジャンルと番組の説明は、予約には無いので、サーバーの番組情報から取る
             var events = new Dictionary<ulong, EpgEventInfo>();
             List<ulong> keys = reserves.Where(IsEpgReserve).Select(EventKey).Distinct().ToList();
             if (keys.Count > 0)
@@ -198,14 +263,17 @@ namespace EdcbLogMcp
                 Check(cmd.SendGetPgInfoList(keys, ref list), "番組情報");
                 foreach (EpgEventInfo e in list) { events[EventKey(e)] = e; }
             }
+            return events;
+        }
 
+        /// <summary>予約の番組と同じ番組が、録画済みかを調べる。あった予約だけを返す(キーは予約ID)。info は、サーバーの番組情報(無ければ null)</summary>
+        async Task<Dictionary<uint, (RecEntry Entry, bool EpisodeUnknown)>> FindRecordedAsync(List<ReserveData> reserves, Func<ReserveData, EpgEventInfo> info, CancellationToken ct)
+        {
             List<RecEntry> index = await _index.GetAsync(ct, reload: true).ConfigureAwait(false);
             var found = new Dictionary<uint, (RecEntry, bool)>();
             foreach (ReserveData r in reserves)
             {
-                EpgEventInfo info = null;
-                if (IsEpgReserve(r)) { events.TryGetValue(EventKey(r), out info); }
-                (RecEntry Entry, bool EpisodeUnknown) result = FindRecorded(index, r.Title, info);
+                (RecEntry Entry, bool EpisodeUnknown) result = FindRecorded(index, r.Title, info(r));
                 if (result.Entry != null) { found[r.ReserveID] = result; }
             }
             return found;
@@ -314,6 +382,7 @@ namespace EdcbLogMcp
         }
 
         internal static ulong ServiceKey(ushort onid, ushort tsid, ushort sid) { return (ulong)onid << 32 | (ulong)tsid << 16 | sid; }
+        static long ServiceKeyOf(ReserveData r) { return (long)ServiceKey(r.OriginalNetworkID, r.TransportStreamID, r.ServiceID); }
         internal static ulong EventKey(ReserveData r) { return ServiceKey(r.OriginalNetworkID, r.TransportStreamID, r.ServiceID) << 16 | r.EventID; }
         internal static ulong EventKey(EpgEventInfo e) { return ServiceKey(e.original_network_id, e.transport_stream_id, e.service_id) << 16 | e.event_id; }
 

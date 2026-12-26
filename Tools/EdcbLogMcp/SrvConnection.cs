@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 
 namespace EdcbLogMcp
@@ -67,14 +68,38 @@ namespace EdcbLogMcp
                 string[] f = line.TrimEnd('\r').Split('\t');
                 if (line.StartsWith(';') || f.Length < 9) { continue; }
                 if (!ushort.TryParse(f[2], out ushort onid) || !ushort.TryParse(f[3], out ushort tsid) || !ushort.TryParse(f[4], out ushort sid)) { continue; }
-                list.Add(new Channel((long)onid << 32 | (long)tsid << 16 | sid, f[0], NetworkName(onid), f[8] != "0"));
+                long key = (long)onid << 32 | (long)tsid << 16 | sid;
+                list.Add(new Channel(key, f[0], NetworkName(key), f[8] != "0"));
             }
             return list;
         }
 
-        /// <summary>放送の種類(EpgTimer の ChSet5 の IsDttv / IsBS / IsCS と同じ区別)</summary>
-        static string NetworkName(ushort onid)
+        /// <summary>
+        /// サーバーのチャンネル一覧を読む。つながらなければ null で、error に理由。
+        /// 検索ログ(SQL Server)のように、サーバーが無くても読める一覧に、放送局の名前を付けるため。長くは待たない。
+        /// </summary>
+        public List<Channel> TryLoadChannels(out string error)
         {
+            try
+            {
+                // CtrlCmdUtil には、TCP の接続を待つ時間の設定が無いので(応答が無いと約20秒)、待つ側で打ち切る
+                Task<List<Channel>> task = Task.Run(() => LoadChannels(Create()));
+                if (Task.WaitAny(new Task[] { task }, 3000) < 0) { throw new TimeoutException("EpgTimerSrv から応答がありません。"); }
+                List<Channel> channels = task.GetAwaiter().GetResult();
+                error = null;
+                return channels;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        /// <summary>放送の種類(EpgTimer の ChSet5 の IsDttv / IsBS / IsCS と同じ区別)</summary>
+        public static string NetworkName(long serviceKey)
+        {
+            long onid = serviceKey >> 32;
             return 0x7880 <= onid && onid <= 0x7FE8 ? "地デジ" : onid == 4 ? "BS" : onid == 6 || onid == 7 ? "CS" : "その他";
         }
 

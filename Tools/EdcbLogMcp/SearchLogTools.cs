@@ -14,12 +14,13 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class SearchLogTools
     {
-        const int MaxLimit = 200;
         readonly EdcbDb _db;
+        readonly SrvConnection _srv;
 
-        public SearchLogTools(EdcbDb db)
+        public SearchLogTools(EdcbDb db, SrvConnection srv)
         {
             _db = db;
+            _srv = srv;
         }
 
         /// <summary>
@@ -58,7 +59,34 @@ namespace EdcbLogMcp
             }
         }
 
-        static bool Flag(SqlDataReader r, int ordinal)
+        /// <summary>放送局を特定する3つの列。読んだ値は ReadServiceKey で、チャンネル一覧(Channel.ServiceKey)と同じ形にする</summary>
+        internal const string ServiceColumns = "eei.original_network_id, eei.transport_stream_id, eei.service_id";
+
+        internal static long ReadServiceKey(SqlDataReader r, int ordinal)
+        {
+            return Convert.ToInt64(r.GetValue(ordinal)) << 32 | Convert.ToInt64(r.GetValue(ordinal + 1)) << 16 | Convert.ToInt64(r.GetValue(ordinal + 2));
+        }
+
+        /// <summary>放送局の名前(データベースには番号しか無い)。channels が null なら空</summary>
+        internal static Dictionary<long, string> StationNames(List<SrvConnection.Channel> channels)
+        {
+            return (channels ?? new List<SrvConnection.Channel>()).GroupBy(c => c.ServiceKey).ToDictionary(g => g.Key, g => g.First().Name);
+        }
+
+        sealed class Row
+        {
+            public long Id;
+            public int Status;
+            public bool Checked;
+            public DateTime Start;
+            public bool HasStart;
+            public string Title;
+            public long ServiceKey;
+            public int[] Genre;
+            public string Description;
+        }
+
+        internal static bool Flag(SqlDataReader r, int ordinal)
         {
             return !r.IsDBNull(ordinal) && Convert.ToBoolean(r.GetValue(ordinal));
         }
@@ -164,15 +192,23 @@ namespace EdcbLogMcp
             [Description("検索ログのID(search_log_list の id)")] long searchLogId,
             [Description("状態で絞る。「録画完了,予約済み」のように名前で指定。記録なしだけを見るときは NONE。省略すると全て")] string status = null,
             [Description("チェック済みを除く(既定false)")] bool onlyUnchecked = false,
+            [Description(ProgramFilter.TitleDescription)] string title = null,
+            [Description(ProgramFilter.StationDescription)] string station = null,
+            [Description(ProgramFilter.NetworkDescription)] string network = null,
+            [Description(ProgramFilter.GenreDescription)] int[] genre = null,
+            [Description(TimeFilter.FromDescription)] string from = null,
+            [Description(TimeFilter.ToDescription)] string to = null,
+            [Description(TimeFilter.DaysDescription)] string days = null,
+            [Description(TimeFilter.TimeDescription)] string time = null,
             [Description(BroadcastDescription)] string broadcast = null,
-            [Description("件数(1〜200、既定50)")] int limit = 50,
-            [Description("読み飛ばす件数(既定0)")] int offset = 0,
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             [Description("番組情報の説明文も返す(既定false。長いので、必要な時だけ)")] bool includeDescription = false,
             CancellationToken ct = default)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
                 ParseBroadcast(broadcast, out string broadcastFilter, out string scope, out string broadcastError);
                 if (broadcastError != null) { return Out.Error(broadcastError); }
@@ -198,37 +234,56 @@ namespace EdcbLogMcp
                 if (onlyUnchecked) { where.Append(" AND slr.confirmed = 0"); }
                 if (broadcastFilter != null) { where.Append(" AND " + broadcastFilter); }
 
+                List<SrvConnection.Channel> channels = _srv.TryLoadChannels(out string stationError);
+                ProgramFilter filter = ProgramFilter.Create(title, station, network, genre, from, to, days, time,
+                    () => channels ?? throw new InvalidOperationException("放送局で絞るには、EpgTimerSrv への接続が必要です: " + stationError));
+
                 // 放送済みだけを見る時は、新しい方から(件数で切っても、直近のものが見える)
                 bool ended = broadcastFilter != null && broadcastFilter != NotYetEnded;
-                string from1 = "FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID WHERE " + where;
-                var countParams = new[] { new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId }, NowParameter() };
-                long total = await _db.ScalarAsync("SELECT COUNT(*) " + from1, ct, countParams).ConfigureAwait(false);
-
-                var rows = await _db.QueryAsync(
-                    "SELECT slr.ID, slr.recodeStatus, slr.confirmed, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char " +
-                    from1 + (ended ? " ORDER BY eei.start_time DESC, slr.ID DESC" : " ORDER BY eei.start_time, slr.ID") + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY",
-                    r => (object)new
+                List<Row> listed = (await _db.QueryAsync(
+                    "SELECT slr.ID, slr.recodeStatus, slr.confirmed, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.StartTimeFlag, " +
+                    ServiceColumns + (includeDescription ? ", eei.ShortInfo_text_char" : "") +
+                    " FROM searchLogResult slr INNER JOIN EpgEventInfo eei ON slr.epgEventInfoID = eei.ID WHERE " + where +
+                    (ended ? " ORDER BY eei.start_time DESC, slr.ID DESC" : " ORDER BY eei.start_time, slr.ID"),
+                    r => new Row
                     {
-                        id = Convert.ToInt64(r.GetValue(0)),
-                        status = Status.Name(Convert.ToInt32(r.GetValue(1))),
-                        @checked = Flag(r, 2),
-                        start = Out.Time(r.GetDateTime(3)),
-                        title = Text(r, 4) ?? string.Empty,
-                        genre = Genre.ToNames(Genre.ParseLevel1(r.GetValue(5))),
-                        description = includeDescription ? Out.Cut(Text(r, 6), 400) : null,
+                        Id = Convert.ToInt64(r.GetValue(0)),
+                        Status = Convert.ToInt32(r.GetValue(1)),
+                        Checked = Flag(r, 2),
+                        Start = r.GetDateTime(3),
+                        Title = Text(r, 4) ?? string.Empty,
+                        Genre = Genre.ParseLevel1(r.GetValue(5)),
+                        HasStart = Flag(r, 6),
+                        ServiceKey = ReadServiceKey(r, 7),
+                        Description = includeDescription ? Text(r, 10) : null,
                     }, ct,
-                    new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId },
-                    new SqlParameter("@offset", SqlDbType.Int) { Value = offset },
-                    new SqlParameter("@limit", SqlDbType.Int) { Value = limit },
-                    NowParameter()).ConfigureAwait(false);
+                    new SqlParameter("@logId", SqlDbType.BigInt) { Value = searchLogId }, NowParameter()).ConfigureAwait(false))
+                    .Where(r => filter.IsMatch(r.Title, r.HasStart ? r.Start : null, r.ServiceKey, () => r.Genre)).ToList();
+
+                Dictionary<long, string> stationNames = StationNames(channels);
+                var rows = listed.Skip(offset).Take(limit).Select(r => new
+                {
+                    id = r.Id,
+                    status = Status.Name(r.Status),
+                    @checked = r.Checked,
+                    start = Out.Time(r.Start),
+                    title = r.Title,
+                    station = stationNames.GetValueOrDefault(r.ServiceKey),
+                    genre = Genre.ToNames(r.Genre),
+                    description = Out.Cut(r.Description, 400),
+                }).ToList();
 
                 return Out.Json(new
                 {
                     searchLogId,
                     scope,
-                    total,
+                    total = listed.Count,
                     offset,
                     count = rows.Count,
+                    nextOffset = Out.NextOffset(listed.Count, offset, rows.Count),
+                    breakdown = !Breakdown.IsNeeded(listed.Count, offset, rows.Count) ? null :
+                        Breakdown.Of(listed.Select(r => (r.HasStart ? r.Start : (DateTime?)null, r.ServiceKey, r.Genre)).ToList(), listed.Select(r => r.Status)),
+                    stationError,
                     results = rows,
                 });
             }

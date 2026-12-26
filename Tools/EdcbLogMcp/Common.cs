@@ -83,6 +83,19 @@ namespace EdcbLogMcp
 
     public static class Genre
     {
+        /// <summary>引数の説明に書く、大分類の番号</summary>
+        public const string Numbers = "0=ニュース・報道 1=スポーツ 2=情報・ワイドショー 3=ドラマ 4=音楽 5=バラエティ 6=映画 7=アニメ・特撮 8=ドキュメンタリー・教養 9=劇場・公演 10=趣味・教育 11=福祉 15=その他";
+
+        /// <summary>引数で指定できる、大分類の番号か(12〜14 は使われていない)</summary>
+        public static bool IsNumber(int genre) { return 0 <= genre && genre <= 11 || genre == 15; }
+
+        /// <summary>引数のジャンルを確かめる。指定が無ければ空、番号が正しくなければ例外</summary>
+        public static int[] Check(int[] genre)
+        {
+            genre = genre ?? Array.Empty<int>();
+            return genre.All(IsNumber) ? genre : throw new InvalidOperationException("genre は、0〜11 か 15 で指定してください。");
+        }
+
         // ARIB STD-B10 のジャンル(大分類)
         static readonly Dictionary<int, string> Names = new Dictionary<int, string>
         {
@@ -187,6 +200,18 @@ namespace EdcbLogMcp
 
     public static class Out
     {
+        // 一覧を返すツールに共通の、件数の決まり
+        public const int DefaultLimit = 10;
+        public const int MaxLimit = 200;
+        public const string LimitDescription = "件数(1〜200、既定10)。利用者に見せる時は、総数(total)と、概要を10件ずつ。数える時や、条件に合うものを探す・点検する時は、増やして最後まで調べる";
+        public const string OffsetDescription = "読み飛ばす件数(既定0)。続きは、前の結果の nextOffset を指定する";
+
+        /// <summary>続きを取る時の offset。最後まで返していれば null(JSON に出ない)</summary>
+        public static long? NextOffset(long total, int offset, int count)
+        {
+            return 0 < count && offset + count < total ? offset + count : (long?)null;
+        }
+
         static readonly JsonSerializerOptions Options = new JsonSerializerOptions
         {
             // 日本語を \uXXXX にせず、そのまま出す(読みやすく、トークンも少ない)

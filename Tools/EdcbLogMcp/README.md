@@ -33,6 +33,15 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
 
+一覧や検索結果は、総数と、概要(日時・番組名・放送局など)を、10件ずつ示します。続きは「続きを見せて」、まとめて見たい時は「全部見せて」「30件見せて」のように頼みます。
+
+件数が多い時は、日付・放送の種類(地デジ/BS/CS)・ジャンルごとの件数も分かるので、それを見て、続けて絞り込めます。前に頼んだ条件に、足していきます。
+
+- 「BSだけにして」「NHKだけ」「ドラマだけ」「番組名に『○○』が入るものだけ」
+- 「明日の分だけ」「土日の夜7時から11時まで」「金曜の深夜だけ」
+- 「予約済みと録画済みは除いて」(番組表の検索で使えます。どの回か分からない番組は、録画済みかもしれない印を付けて、残します)
+- 「自動予約登録のうち、無効のものだけ」
+
 予約の追加・削除と、有効/無効の切り替えは、AI が対象の番組を示し、あなたが了承してから行います。時間の重なる予約でチューナーが足りなくなり、前からあった予約が録画できなくなる時は、その予約も伝えます。次の予約は、断ります。
 
 - **録画中か、間もなく録画が始まる予約**は、無効にも削除にもしません。録画が、途中で止まるためです。
@@ -206,6 +215,32 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 状態の名前: `予約済み` `録画完了` `視聴済み` `録画異常` `無効登録` `不明` `放送中止`、記録なしは `NONE`。状態の引数は、「録画完了,視聴済み」のように、名前(または数値)を `,` `、` 空白 `|` で区切る。
 
+### 件数と続き
+
+一覧を返すツール(`rec_log_search` `search_log_results` `search_log_check_recorded` `search_log_mark_checked` `reserve_list` `auto_add_list` `program_search`)は、既定で10件を返す。`total`(`search_log_mark_checked` は `matched`)が総数で、続きがある時だけ、次に指定する `offset` が `nextOffset` に入る。既定の件数と上限は、`Common.cs` の `Out.DefaultLimit` と `Out.MaxLimit`。
+
+見せ方は、MCP の `instructions`(`Program.cs`)で、AI に伝える。指示が無ければ、総数と概要を10件ずつ見せ、件数の指示があれば従う。数える時や、条件に合うものを探す・点検する時は、最初の10件だけで答えず、件数の項目か、絞り込みの引数を使うか、`limit` を増やして最後まで調べる。
+
+### 絞り込みと内訳
+
+`reserve_list` `search_log_results` `search_log_check_recorded` に共通の、番組の絞り込み(`ProgramFilter.cs`)。指定した条件の、全てに合う番組だけを返す。`total` は、絞り込んだ後の数。
+
+| 引数 | 内容 |
+|---|---|
+| `title` | 番組名に含まれる語。空白で区切ると AND、`\|` で区切ると OR。全角・半角と、大文字・小文字は区別しない |
+| `station` | 放送局名の一部。`,` で区切ると、どれか。全角・半角と空白の違いは無視。無い局が1つでもあれば、エラーにする |
+| `network` | `地デジ` `BS` `CS` `その他`。`,` で区切ると、どれか |
+| `genre` | ジャンルの大分類の番号の配列(`rec_log_check` と同じ番号)。どれかに当たる番組 |
+| `from` / `to` | 開始日時(`from` 以上、`to` 未満) |
+| `days` | 始まる日の曜日(`土日`、`月水金`、`平日` など) |
+| `time` | 始まる時刻の範囲(`19:00-23:00` など。終わりの時刻は含まない)。`22:00-02:00` や `24:00-27:00` のように、日付をまたいでもよい。その時の `days` は、範囲の始まりの日の曜日(`土` と `22:00-02:00` なら、土曜の22時から、日曜の2時まで) |
+
+`program_search` にも、同じ引数がある(番組名の代わりに `keyword`)。開始時刻が未定の番組は、日時の条件を指定すると、含まれない。
+
+総数が10件より多く、続きがある時は、最初の結果に `breakdown`(内訳)が付く。`dates`(日付ごと。15日以上にわたる時は月ごと、25か月以上なら年ごと)、`networks`、`genres`(ジャンルが複数の番組は、それぞれに数える)、`statuses`(録画ログと検索ログの状態)のうち、2種類以上に分かれるもの。どれも、引数で絞れる。`rec_log_search` では `dates` と `statuses`。
+
+放送局の名前は、データベースには無いので、EpgTimerSrv のチャンネル一覧から取る。つながらない時、検索ログのツールは `stationError` を付けて、放送局名の無い結果を返す(`station` で絞ることはできない)。
+
 ### rec_log_check
 
 番組名から、EpgTimer の「番組名を録画ログ検索」(TitleMatcher)が「同じ番組」とみなす録画ログを返す。番組名だけで判定し、番組の説明も使う判定(番組名が書き換えられた再放送)は含まない。
@@ -225,9 +260,9 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 | `title` | 番組名の部分一致(SQL の LIKE)。空白区切りで AND。表記ゆれは吸収しない |
 | `status` | 状態で絞る |
 | `from` / `to` | 放送日で絞る(`from` 以上、`to` 未満) |
-| `limit` / `offset` | 1〜200(既定20) / 既定0 |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
-返す値: `total`、`offset`、`count`、`results`(`id` `status` `start` `title` `genre`)。新しい順。
+返す値: `total`、`offset`、`count`、`nextOffset`、`breakdown`、`results`(`id` `status` `start` `title` `genre`)。新しい順。
 
 ### rec_log_get
 
@@ -253,11 +288,12 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 | `searchLogId` (必須) | 検索ログの ID |
 | `status` | 状態で絞る。記録なしは `NONE` |
 | `onlyUnchecked` | チェック済みを除く(既定 false) |
+| `title` `station` `network` `genre` `from` `to` `days` `time` | 絞り込み(上の「絞り込みと内訳」) |
 | `broadcast` | `search_log_list` と同じ(`notEnded`(既定) / `ended` / `all`) |
-| `limit` / `offset` | 1〜200(既定50) / 既定0 |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
 | `includeDescription` | 説明文も返す(既定 false) |
 
-返す値: `scope`、`total`、`offset`、`count`、`results`(`id` `status` `checked` `start` `title` `genre`)。放送日時の順(`ended` の時だけ、新しい方から)。既定では、放送が終わっていない番組だけ。
+返す値: `scope`、`total`、`offset`、`count`、`breakdown`、`stationError`、`results`(`id` `status` `checked` `start` `title` `station` `genre`)。放送日時の順(`ended` の時だけ、新しい方から)。既定では、放送が終わっていない番組だけ。
 
 ### search_log_check_recorded
 
@@ -268,11 +304,12 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 | `searchLogId` (必須) | 検索ログの ID |
 | `show` | `found`=状態が付くものだけ(既定)、`notFound`=記録なしのままのもの、`all`=全て |
 | `broadcast` | `search_log_list` と同じ(既定 `notEnded`) |
-| `limit` / `offset` | 1〜200(既定100) / 既定0 |
+| `title` `station` `network` `genre` `from` `to` `days` `time` | 絞り込み(上の「絞り込みと内訳」) |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
 番組名が書き換えられた再放送(`[再]`、または番組名に「選」が付いたもの)は、番組名が似ていて、番組の説明も同じ(40文字以上)録画があれば、同じ番組とみなす。
 
-返す値: `judged`(判定した件数)、`found`、`notFound`、`foundByStatus`、`results`(`id` `start` `title` `status` `recLog`(根拠の録画))。
+返す値: `judged`(絞り込んだ後の、判定した件数)、`found`、`notFound`、`foundByStatus`、`breakdown`、`stationError`、`results`(`id` `start` `title` `station` `status` `recLog`(根拠の録画))。
 
 - 次の場合は、ボタンと結果が違うことがある: ジャンルの無い番組(`noGenre`。このツールでは一致しないが、EpgTimer で検索した直後のボタンは、ジャンルで絞らずに照合する)、EpgTimer が状態を変えて、まだ保存していない番組。
 
@@ -286,6 +323,7 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 | `searchLogId` | 検索ログの ID。省略すると全て |
 | `statuses` | 対象にする状態。既定は「予約済み,録画完了,視聴済み,無効登録」 |
 | `ids` | 検索結果の ID を指定してチェックする(状態・放送日時に関係なく)。指定すると、上の2つは使わない |
+| `limit` / `offset` | `results` に返す件数。1〜200(既定10) / 既定0。チェックは、これに関係なく、`matched` の全てに付ける |
 
 `ids` を省略した時の対象は、放送が終わっていない未チェックの番組のうち、状態が `statuses` のもの。状態が `NONE` の番組は、`search_log_check_recorded` と同じ照合で見つかった録画の状態で判断する。返す値: `applied`、`matched`、`marked`、`remainingUnchecked`、`results`。
 
@@ -310,11 +348,13 @@ EpgTimerSrv の予約一覧を、開始時刻の順に返す。
 
 | 引数 | 内容 |
 |---|---|
+| `show` | `all`=全て(既定)、`warning`=警告のあるもの(チューナー不足など)だけ、`recorded`=録画済みの同じ番組があるものだけ(`checkRecorded=true` とみなす)、`disabled`=無効のものだけ |
+| `title` `station` `network` `genre` `from` `to` `days` `time` | 絞り込み(上の「絞り込みと内訳」) |
 | `checkRecorded` | 同じ番組が録画済み(録画完了・視聴済み)かを、録画ログと照合する(既定 `false`。`false` なら SQL Server は使わない) |
 | `includeSettings` | 録画設定も返す(既定 `false`) |
-| `limit` / `offset` | 1〜200(既定100) / 既定0 |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
-返す値: `total`、`disabled`(無効の件数)、`recordedCount`、`reserves`(`id` `start` `durationMinutes` `title` `station` `enabled` `kind` `matchedKeyword` `warning` `recorded` `recSetting`)。
+返す値: `reserveCount`(全ての予約の数)、`disabledCount`、`warningCount`、`recordedCount`、`total`(`show` と絞り込みに合う数)、`breakdown`、`reserves`(`id` `start` `durationMinutes` `title` `station` `enabled` `kind` `matchedKeyword` `warning` `recorded` `recSetting`)。
 
 - `kind` は、EpgTimer の予約方法と同じ(「キーワード予約」「プログラム自動予約」「個別予約(EPG)」「個別予約(プログラム)」)。`matchedKeyword` は、キーワード予約のコメントにあるキーワード。
 - 録画済みの照合は、`search_log_check_recorded` と同じ規則。ただし、予約そのものが録画ログに「予約済み」で載っているので、録画完了・視聴済みだけを対象にする。ジャンルと番組の説明は、サーバーの番組情報から取る。ジャンルが無ければ、ジャンルでは絞らない。
@@ -360,24 +400,26 @@ EpgTimerSrv の番組表から、放送が終わっていない番組を探し�
 
 | 引数 | 内容 |
 |---|---|
-| `keyword` | 検索語。空白で区切ると AND、`|` で区切ると OR。全角・半角と、大文字・小文字は区別しない(サーバーの番組検索と同じ) |
+| `keyword` | 検索語。空白で区切ると AND、`\|` で区切ると OR。全角・半角と、大文字・小文字は区別しない(サーバーの番組検索と同じ) |
 | `notKeyword` | 除外する語。空白で区切ると、どれかを含む番組を除く |
 | `titleOnly` | 番組名だけを探す(既定 `false`。番組の説明も探す) |
 | `regex` | `keyword` と `notKeyword` を正規表現とみなす(既定 `false`)。英数字と記号は半角、カナは全角で書く(サーバーが、番組の側だけを、その形にそろえるため) |
 | `station` | 放送局名の一部。`,` で区切ると、どれか。全角・半角と空白の違いは無視 |
-| `network` | `地デジ` `BS` `CS`。`,` で区切ると、どれか |
+| `network` | `地デジ` `BS` `CS` `その他`。`,` で区切ると、どれか |
 | `genre` | ジャンルの大分類の番号の配列(`rec_log_check` と同じ番号)。どれかに当たる番組 |
-| `from` / `to` | 開始日時で絞る(`from` 以上、`to` 未満) |
+| `from` / `to` / `days` / `time` | 開始日時で絞る(上の「絞り込みと内訳」) |
+| `excludeReserved` | 予約済みの番組を除く(既定 `false`)。無効の予約も、予約済みとみなす |
+| `excludeRecorded` | 同じ番組が録画済みのものを除く(既定 `false`)。`recorded.episodeUnknown` が付くもの(どの回か分からないもの)は、除かずに残す |
 | `checkRecorded` | 録画済みかを、録画ログと照合する(既定 `true`) |
 | `includeDescription` | 説明文も返す(既定 `false`。400文字まで) |
-| `limit` / `offset` | 1〜200(既定50) / 既定0 |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
-条件は、1つ以上必要。返す値: `total`、`offset`、`count`、`stationCount`(検索した放送局の数)、`recordedError`、`programs`(`id` `start` `durationMinutes` `title` `station` `genre` `pay`(有料放送) `reserved`(`reserveId` `enabled` `warning`) `recorded` `description`)。
+条件は、1つ以上必要。返す値: `total`、`offset`、`count`、`excluded`(除いた数 `reserved` `recorded` と、残した数 `keptEpisodeUnknown`)、`breakdown`、`stationCount`(検索した放送局の数)、`recordedError`、`programs`(`id` `start` `durationMinutes` `title` `station` `genre` `pay`(有料放送) `reserved`(`reserveId` `enabled` `warning`) `recorded` `description`)。
 
 - `id` は「ネットワーク-TS-サービス-イベント」の番号。
 - 検索する放送局は、`ChSet5.txt` の検索対象(EpgTimer の番組検索で、最初から選ばれている局)。`station` で指定した局が、その中に無ければ、全ての局から探す。それでも無い局が1つでもあれば、エラーにする。
 - サブチャンネルなどで同時に放送される同じ番組は、1件にまとめる(EpgTimer の `IsGroupMainEvent` と同じ区別)。
-- `recorded` の照合の規則は、`reserve_list` と同じ。録画ログの SQL Server につながらない時は、`recordedError` を付けて、検索結果だけを返す。
+- `recorded` の照合の規則は、`reserve_list` と同じ。録画ログの SQL Server につながらない時は、`recordedError` を付けて、検索結果だけを返す。`excludeRecorded` の時は、除けないので、エラーにする。
 - サーバーは、正規表現の誤りをエラーにせず、0件とする。そのため、誤りと、サーバー(VBScript の正規表現)で使えない `(?<=` `(?i)` など、全角の英数字・記号と半角カナは、検索の前にエラーにする。
 
 ### program_reserve
@@ -398,10 +440,12 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 
 | 引数 | 内容 |
 |---|---|
+| `keyword` | 登録の検索語・メモ・番組名(プログラム自動予約登録)に含まれる語。書き方は `title` の絞り込みと同じ |
+| `show` | `all`=全て(既定)、`enabled`=有効のものだけ、`disabled`=無効のものだけ、`noMatch`=条件に合う番組が無い(`matchCount` が0の)キーワード自動予約登録だけ |
 | `includeSettings` | 録画設定も返す(既定 `false`) |
-| `limit` / `offset` | `keywordRules` の件数。1〜200(既定50) / 既定0 |
+| `limit` / `offset` | 1〜200(既定10) / 既定0。`keywordRules`、`programRules` の順に並べて数える |
 
-返す値: 検索条件(指定の無い項目は出さない。`services` は20件まで。全体の数は `serviceCount`)、`matchCount`(条件に合う、放送が終わっていない番組の数)、`reserves`(条件に合う番組の、今ある予約)。
+返す値: `total`(`keyword` と `show` に合う数)、全体の数 `keywordCount` `programCount` `disabledCount`、検索条件(指定の無い項目は出さない。`services` は20件まで。全体の数は `serviceCount`)、`matchCount`(条件に合う、放送が終わっていない番組の数)、`reserves`(条件に合う番組の、今ある予約)。
 
 - `matchCount` と `reserves` は、EpgTimer の自動予約登録の一覧と同じく、条件をサーバーで検索して求める。そのため、条件に合えば、手動で入れた予約も含む。無効の登録は、有効とみなして検索する。
 - 検索に失敗した時は `searchFailed` が付き、`matchCount` と `reserves` は出ない。

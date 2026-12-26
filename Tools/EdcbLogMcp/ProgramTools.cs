@@ -17,9 +17,6 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class ProgramTools
     {
-        const int MaxLimit = 200;
-        static readonly char[] Separators = { ',', '、' };
-
         readonly RecLogIndex _index;
         readonly SrvConnection _srv;
 
@@ -31,7 +28,7 @@ namespace EdcbLogMcp
 
         [McpServerTool(Name = "program_search", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
         [Description("EpgTimerSrv の番組表から、これから放送される番組(放送中を含む)を探し、開始時刻の順に返す。検索ログとは関係なく、番組表の全体が対象。読むだけで、何も変更しない。" +
-                     "条件は、1つ以上指定する。全ての条件に合う番組を返す。" +
+                     "条件は、1つ以上指定する。全ての条件に合う番組を返す。「まだ録っていないものだけ」は excludeRecorded、「予約していないものだけ」は excludeReserved。" +
                      "reserved が付いた番組は予約済み。recorded が付いた番組は、録画ログに、録画済みの同じ番組がある。" +
                      "ただし recorded.episodeUnknown=true は、番組名に話数も副題も無く、番組の説明も違うので、どの回か分からないもの。「録画済み」とは言わず、別の回かもしれないと伝える。" +
                      "予約するには、id と title を program_reserve に渡す。")]
@@ -40,34 +37,36 @@ namespace EdcbLogMcp
             [Description("除外する語(空白で区切ると、どれかを含む番組を除く)")] string notKeyword = null,
             [Description("true で、番組名だけを探す。既定 false は、番組の説明も探す")] bool titleOnly = false,
             [Description("true で、keyword と notKeyword を正規表現とみなす。英数字と記号は半角で書く(番組名の全角の英数字は、半角にそろえて比べられる)。既定 false")] bool regex = false,
-            [Description("放送局名の一部(例: NHK総合)。「,」で区切ると、どれかの局")] string station = null,
-            [Description("放送の種類。地デジ、BS、CS。「,」で区切ると、どれか")] string network = null,
-            [Description("ジャンル(大分類の番号の配列。0=ニュース・報道 1=スポーツ 2=情報・ワイドショー 3=ドラマ 4=音楽 5=バラエティ 6=映画 7=アニメ・特撮 8=ドキュメンタリー・教養 9=劇場・公演 10=趣味・教育 11=福祉 15=その他)。どれかに当たる番組")] int[] genre = null,
-            [Description("この日時以後に始まる番組(例: 2026-12-27、2026-12-27 19:00)")] string from = null,
-            [Description("この日時より前に始まる番組。日付だけなら、その日は含まない")] string to = null,
+            [Description(ProgramFilter.StationDescription)] string station = null,
+            [Description(ProgramFilter.NetworkDescription)] string network = null,
+            [Description(ProgramFilter.GenreDescription)] int[] genre = null,
+            [Description(TimeFilter.FromDescription)] string from = null,
+            [Description(TimeFilter.ToDescription)] string to = null,
+            [Description(TimeFilter.DaysDescription)] string days = null,
+            [Description(TimeFilter.TimeDescription)] string time = null,
+            [Description("true で、予約済みの番組(無効の予約も含む)を除く。既定 false")] bool excludeReserved = false,
+            [Description("true で、同じ番組が録画済みのものを除く。どの回か分からないもの(recorded.episodeUnknown)は、除かずに残す。既定 false")] bool excludeRecorded = false,
             [Description("true(既定)で、同じ番組が録画済みかを、録画ログと照合する")] bool checkRecorded = true,
             [Description("true で、番組の説明も返す(既定 false。長いので、必要な時だけ)")] bool includeDescription = false,
-            [Description("件数(1〜200、既定50)")] int limit = 50,
-            [Description("読み飛ばす件数(既定0)")] int offset = 0,
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
-                genre = genre ?? Array.Empty<int>();
-                if (new[] { regex ? keyword : NormalizeOr(keyword), station, network, from, to }.All(string.IsNullOrWhiteSpace) && genre.Length == 0)
+                genre = Genre.Check(genre);
+                if (new[] { regex ? keyword : NormalizeOr(keyword), station, network, from, to, days, time }.All(string.IsNullOrWhiteSpace) && genre.Length == 0)
                 {
-                    return Out.Error("条件(keyword、station、network、genre、from、to)を、1つ以上指定してください。");
+                    return Out.Error("条件(keyword、station、network、genre、from、to、days、time)を、1つ以上指定してください。");
                 }
-                if (genre.Any(g => g < 0 || (11 < g && g != 15))) { return Out.Error("genre は、0〜11 か 15 で指定してください。"); }
-                if (!TryParseTime(from, out DateTime? fromTime)) { return Out.Error("from は日時で指定してください(例: 2026-12-27、2026-12-27 19:00)。"); }
-                if (!TryParseTime(to, out DateTime? toTime)) { return Out.Error("to は日時で指定してください(例: 2026-12-28)。"); }
+                var timeFilter = new TimeFilter(from, to, days, time);
                 string regexError = regex ? CheckRegex(keyword) ?? CheckRegex(notKeyword) : null;
                 if (regexError != null) { return Out.Error(regexError); }
 
                 CtrlCmdUtil cmd = _srv.Create();
-                List<SrvConnection.Channel> channels = SelectChannels(SrvConnection.LoadChannels(cmd), station, network);
+                List<SrvConnection.Channel> channels = Stations.Select(SrvConnection.LoadChannels(cmd), station, network);
                 Dictionary<long, string> stationNames = channels.GroupBy(c => c.ServiceKey).ToDictionary(g => g.Key, g => g.First().Name);
 
                 var key = new EpgSearchKeyInfo
@@ -86,25 +85,37 @@ namespace EdcbLogMcp
                 ReserveListTools.Check(err, "番組の検索結果");
 
                 List<EpgEventInfo> programs = RemoveShared(hits
-                    .Where(e => e.StartTimeFlag != 0 && !ReserveListTools.IsOver(e) && !string.IsNullOrEmpty(e.ShortInfo?.event_name) &&
-                                (fromTime == null || fromTime <= e.start_time) && (toTime == null || e.start_time < toTime)))
+                    .Where(e => e.StartTimeFlag != 0 && !ReserveListTools.IsOver(e) && !string.IsNullOrEmpty(e.ShortInfo?.event_name) && timeFilter.IsMatch(e.start_time)))
                     .OrderBy(e => e.start_time).ThenBy(ReserveListTools.EventKey).ToList();
-                List<EpgEventInfo> page = programs.Skip(offset).Take(limit).ToList();
 
                 ILookup<ulong, ReserveData> reserves = ReserveListTools.EnumReserve(cmd).Where(ReserveListTools.IsEpgReserve).ToLookup(ReserveListTools.EventKey);
+                ReserveData FindReserve(EpgEventInfo e) { return new[] { ReserveListTools.EventKey(e) }.Concat(ReserveListTools.SharedEventKeys(e)).SelectMany(k => reserves[k]).FirstOrDefault(); }
+                int found = programs.Count;
+                if (excludeReserved) { programs = programs.Where(e => FindReserve(e) == null).ToList(); }
+                int notReserved = programs.Count;
 
                 // 録画ログ(SQL Server)につながらなくても、番組の検索はできるようにする
                 List<RecEntry> index = null;
                 string recordedError = null;
-                if (checkRecorded && page.Count > 0)
+                if ((checkRecorded || excludeRecorded) && programs.Count > 0)
                 {
                     try { index = await _index.GetAsync(ct, reload: true).ConfigureAwait(false); }
-                    catch (Exception ex) when (ex is not OperationCanceledException) { recordedError = "録画済みかは、確かめられませんでした: " + ex.Message; }
+                    catch (Exception ex) when (ex is not OperationCanceledException && !excludeRecorded) { recordedError = "録画済みかは、確かめられませんでした: " + ex.Message; }
                 }
+                int? episodeUnknown = null;
+                if (excludeRecorded && index != null)
+                {
+                    var judged = programs.AsParallel().AsOrdered().WithCancellation(ct)
+                        .Select(e => (Program: e, Found: ReserveListTools.FindRecorded(index, e.ShortInfo.event_name, e)))
+                        .Where(p => p.Found.Entry == null || p.Found.EpisodeUnknown).ToList();
+                    programs = judged.Select(p => p.Program).ToList();
+                    episodeUnknown = judged.Count(p => p.Found.Entry != null);
+                }
+                List<EpgEventInfo> page = programs.Skip(offset).Take(limit).ToList();
 
                 var rows = page.Select(e =>
                 {
-                    ReserveData reserve = new[] { ReserveListTools.EventKey(e) }.Concat(ReserveListTools.SharedEventKeys(e)).SelectMany(k => reserves[k]).FirstOrDefault();
+                    ReserveData reserve = FindReserve(e);
                     return new
                     {
                         id = new ProgramId(e.original_network_id, e.transport_stream_id, e.service_id, e.event_id).ToString(),
@@ -125,6 +136,16 @@ namespace EdcbLogMcp
                     total = programs.Count,
                     offset,
                     count = rows.Count,
+                    nextOffset = Out.NextOffset(programs.Count, offset, rows.Count),
+                    excluded = !excludeReserved && !excludeRecorded ? null : new
+                    {
+                        reserved = excludeReserved ? found - notReserved : (int?)null,
+                        recorded = excludeRecorded ? notReserved - programs.Count : (int?)null,
+                        // 除かずに残した、どの回か分からないものの数
+                        keptEpisodeUnknown = episodeUnknown,
+                    },
+                    breakdown = !Breakdown.IsNeeded(programs.Count, offset, rows.Count) ? null : Breakdown.Of(
+                        programs.Select(e => ((DateTime?)e.start_time, (long)ReserveListTools.ServiceKey(e.original_network_id, e.transport_stream_id, e.service_id), Genre.Level1(e.ContentInfo?.nibbleList))).ToList()),
                     stationCount = stationNames.Count,
                     recordedError,
                     programs = rows,
@@ -159,43 +180,6 @@ namespace EdcbLogMcp
             }
         }
 
-        /// <summary>
-        /// 検索する放送局を選ぶ。EpgTimer の番組検索で最初から選ばれている局(ChSet5.txt の検索対象)から選び、
-        /// 局名を指定されて、その中に無ければ、全ての局から選ぶ。
-        /// </summary>
-        static List<SrvConnection.Channel> SelectChannels(List<SrvConnection.Channel> channels, string station, string network)
-        {
-            string[] networks = Split(network).Select(NormalizeName).ToArray();
-            if (networks.Length > 0)
-            {
-                string[] known = { "地デジ", "BS", "CS" };
-                string unknown = networks.FirstOrDefault(n => !known.Contains(n));
-                if (unknown != null) { throw new InvalidOperationException("network「" + unknown + "」は解釈できません。使える値: " + string.Join("、", known)); }
-                channels = channels.Where(c => networks.Contains(c.Network)).ToList();
-            }
-
-            List<SrvConnection.Channel> targets = channels.Where(c => c.IsSearchTarget).ToList();
-            string[] names = Split(station).Select(NormalizeName).Where(n => n.Length > 0).ToArray();
-            if (names.Length > 0)
-            {
-                var found = new List<SrvConnection.Channel>();
-                foreach (string n in names)
-                {
-                    List<SrvConnection.Channel> match = targets.Where(c => NormalizeName(c.Name).Contains(n)).ToList();
-                    if (match.Count == 0) { match = channels.Where(c => NormalizeName(c.Name).Contains(n)).ToList(); }
-                    if (match.Count == 0)
-                    {
-                        throw new InvalidOperationException("放送局「" + n + "」は見つかりません。放送局: " + string.Join("、", targets.Select(c => c.Name).Distinct()));
-                    }
-                    found.AddRange(match);
-                }
-                return found;
-            }
-            // サーバーは、放送局の指定が空だと何も探さない
-            if (targets.Count == 0) { throw new InvalidOperationException("検索する放送局がありません。EpgTimerSrv のチャンネル設定(ChSet5.txt)を確かめてください。"); }
-            return targets;
-        }
-
         /// <summary>サービス2・3 などで同時に放送される同じ番組は、元の番組も見つかっている時だけ省く</summary>
         static IEnumerable<EpgEventInfo> RemoveShared(IEnumerable<EpgEventInfo> programs)
         {
@@ -204,17 +188,6 @@ namespace EdcbLogMcp
             bool IsMain(EpgEventInfo e) { return e.EventGroupInfo == null || ReserveListTools.SharedEventKeys(e).Contains(ReserveListTools.EventKey(e)); }
             HashSet<ulong> mains = list.Where(IsMain).Select(ReserveListTools.EventKey).ToHashSet();
             return list.Where(e => IsMain(e) || !ReserveListTools.SharedEventKeys(e).Any(mains.Contains));
-        }
-
-        static IEnumerable<string> Split(string text)
-        {
-            return (text ?? string.Empty).Split(Separators, StringSplitOptions.RemoveEmptyEntries).Where(s => !string.IsNullOrWhiteSpace(s));
-        }
-
-        /// <summary>全角・半角、大文字・小文字、空白の違いを無くす(放送局名の「ＮＨＫ総合１」と「NHK総合1」など)</summary>
-        static string NormalizeName(string name)
-        {
-            return Regex.Replace((name ?? string.Empty).Normalize(NormalizationForm.FormKC), @"\s", string.Empty).ToUpperInvariant();
         }
 
         /// <summary>
@@ -237,15 +210,6 @@ namespace EdcbLogMcp
             try { _ = new Regex(pattern, RegexOptions.ECMAScript); }
             catch (ArgumentException ex) { return "正規表現が正しくありません: " + ex.Message; }
             return null;
-        }
-
-        static bool TryParseTime(string text, out DateTime? value)
-        {
-            value = null;
-            if (string.IsNullOrWhiteSpace(text)) { return true; }
-            if (!DateTime.TryParse(text, out DateTime time)) { return false; }
-            value = time;
-            return true;
         }
     }
 }

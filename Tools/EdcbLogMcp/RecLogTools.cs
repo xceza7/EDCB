@@ -79,7 +79,6 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class RecLogTools
     {
-        const int MaxLimit = 200;
         readonly EdcbDb _db;
         readonly RecLogIndex _index;
 
@@ -102,7 +101,7 @@ namespace EdcbLogMcp
                      "検索ログの番組が録画済みかを調べる時は、ボタンと同じ対象を判定する search_log_check_recorded を使う。")]
         public async Task<string> RecLogCheck(
             [Description("確認する番組名(EPGの番組名そのまま。[新][字]などの記号も付けたままでよい)")] string title,
-            [Description("番組のジャンル(大分類の番号の配列。0=ニュース・報道 1=スポーツ 2=情報・ワイドショー 3=ドラマ 4=音楽 5=バラエティ 6=映画 7=アニメ・特撮 8=ドキュメンタリー・教養 9=劇場・公演 10=趣味・教育 11=福祉 15=その他)。省略すると、ジャンルでは絞らない")] int[] genre = null,
+            [Description("番組のジャンル(大分類の番号の配列。" + Genre.Numbers + ")。省略すると、ジャンルでは絞らない")] int[] genre = null,
             [Description("matches と similarButDifferent に載せる、それぞれの最大件数(1〜50、既定5)")] int maxCandidates = 5,
             CancellationToken ct = default)
         {
@@ -198,13 +197,13 @@ namespace EdcbLogMcp
             [Description("状態。「録画完了,視聴済み」のように名前で指定(予約済み/録画完了/視聴済み/録画異常/無効登録/不明/放送中止)。省略すると全て")] string status = null,
             [Description("この日以降(例: 2026-12-01)。省略可")] string from = null,
             [Description("この日より前(例: 2026-12-18)。省略可")] string to = null,
-            [Description("件数(1〜200、既定20)")] int limit = 20,
-            [Description("読み飛ばす件数(既定0)")] int offset = 0,
+            [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
+            [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
         {
             try
             {
-                limit = Out.Clamp(limit, 1, MaxLimit);
+                limit = Out.Clamp(limit, 1, Out.MaxLimit);
                 offset = Math.Max(0, offset);
                 int? mask = Status.ParseList(status, out string statusError);
                 if (statusError != null) { return Out.Error(statusError); }
@@ -241,6 +240,15 @@ namespace EdcbLogMcp
                 string from1 = "FROM recLog rl INNER JOIN EpgEventInfo eei ON rl.epgEventInfoID = eei.ID WHERE " + where;
                 long total = await _db.ScalarAsync("SELECT COUNT(*) " + from1, ct, Clone(parameters)).ConfigureAwait(false);
 
+                object breakdown = null;
+                if (Breakdown.IsNeeded(total, offset, limit))
+                {
+                    var counts = await _db.QueryAsync(
+                        "SELECT rl.recodeStatus, CONVERT(date, eei.start_time), COUNT(*) " + from1 + " GROUP BY rl.recodeStatus, CONVERT(date, eei.start_time)",
+                        r => (Status: Convert.ToInt32(r.GetValue(0)), Date: r.GetDateTime(1), Count: Convert.ToInt32(r.GetValue(2))), ct, Clone(parameters)).ConfigureAwait(false);
+                    breakdown = Breakdown.Create(Breakdown.Dates(counts.Select(c => (c.Date, c.Count))), null, null, Breakdown.Statuses(counts.Select(c => (c.Status, c.Count))));
+                }
+
                 parameters.Add(new SqlParameter("@offset", SqlDbType.Int) { Value = offset });
                 parameters.Add(new SqlParameter("@limit", SqlDbType.Int) { Value = limit });
                 var rows = await _db.QueryAsync(
@@ -255,7 +263,7 @@ namespace EdcbLogMcp
                         genre = Genre.ToNames(Genre.ParseLevel1(r.GetValue(4))),
                     }, ct, parameters.ToArray()).ConfigureAwait(false);
 
-                return Out.Json(new { total, offset, count = rows.Count, results = rows });
+                return Out.Json(new { total, offset, count = rows.Count, nextOffset = Out.NextOffset(total, offset, rows.Count), breakdown, results = rows });
             }
             catch (Exception ex)
             {
