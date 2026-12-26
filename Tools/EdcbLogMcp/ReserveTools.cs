@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace EdcbLogMcp
 {
     /// <summary>
-    /// 検索ログの番組を予約する。EDCB の予約を変えるのは、この「予約追加」だけ(変更・削除はしない)。
+    /// 番組を予約する。検索ログの番組と、番組表の番組(ProgramTools)とで、同じ処理を使う。
     /// </summary>
     [McpServerToolType]
     public sealed class ReserveTools
@@ -28,10 +28,10 @@ namespace EdcbLogMcp
         }
 
         [McpServerTool(Name = "search_log_reserve", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-        [Description("検索ログの番組を、EpgTimerSrv に予約する(予約の追加だけ。変更・削除はできない)。" +
+        [Description("検索ログの番組を、EpgTimerSrv に予約する。" +
                      "「予約して」と頼まれた時だけ使う。apply=false(既定)は、予約せずに、予約する番組と録画プリセットを返す。apply=true で予約する。" +
                      "予約の前に、サーバーの現在の番組情報と照合し、番組名が違う、放送が終わっている、予約済みの場合は、追加しない。" +
-                     "結果の warning があれば、必ず利用者に伝える(チューナー不足で録画できない等)。")]
+                     "結果の warning があれば、必ず利用者に伝える(チューナー不足で録画できない等)。affected があれば、この予約のためにチューナーが足りなくなった、ほかの予約なので、必ず伝え、どちらを録画するかを尋ねる。")]
         public async Task<string> SearchLogReserve(
             [Description("検索結果のID(search_log_results の id)")] long resultId,
             [Description("true で予約する。既定 false は内容の確認だけ")] bool apply = false,
@@ -49,84 +49,8 @@ namespace EdcbLogMcp
                 if (rows.Count == 0) { return Out.Error("ID " + resultId + " の検索結果はありません。"); }
 
                 var target = rows[0];
-                ushort onid = (ushort)target.Ids.OriginalNetworkId;
-                ushort tsid = (ushort)target.Ids.TransportStreamId;
-                ushort sid = (ushort)target.Ids.ServiceId;
-                ushort eid = (ushort)target.Ids.EventId;
-                ulong pgId = (ulong)onid << 48 | (ulong)tsid << 32 | (ulong)sid << 16 | eid;
-
-                CtrlCmdUtil cmd = _srv.Create();
-
-                // イベントIDは使い回されるので、サーバーの現在の番組情報と照合する
-                var info = new EpgEventInfo();
-                ErrCode err = cmd.SendGetPgInfo(pgId, ref info);
-                if (err != ErrCode.CMD_SUCCESS)
-                {
-                    return Out.Error("サーバーの番組表に、この番組がありません(" + err + ")。番組表が更新されたか、サーバーに接続できません。");
-                }
-                string currentTitle = info.ShortInfo == null ? string.Empty : info.ShortInfo.event_name;
-                if (NormalizeTitle(currentTitle) != NormalizeTitle(target.Title))
-                {
-                    return Out.Error("サーバーの番組表では、同じIDの番組名が違います。検索ログ: 「" + target.Title + "」 / 現在: 「" + currentTitle + "」。予約していません。");
-                }
-                if (info.StartTimeFlag == 0) { return Out.Error("開始時刻が未定の番組は、予約できません。"); }
-                uint duration = info.DurationFlag == 0 ? 300 : info.durationSec;
-                if (info.start_time.AddSeconds(duration) < DateTime.Now) { return Out.Error("放送が終わっています。予約していません。"); }
-
-                var presets = SrvConnection.LoadRecPresets(cmd);
-                if (!presets.TryGetValue(presetId, out var preset))
-                {
-                    return Out.Error("録画プリセット " + presetId + " はありません。使える番号: " +
-                                     string.Join("、", presets.Select(p => p.Key + "=" + p.Value.Name)));
-                }
-
-                var services = new List<EpgServiceInfo>();
-                string station = string.Empty;
-                if (cmd.SendEnumService(ref services) == ErrCode.CMD_SUCCESS)
-                {
-                    station = services.Where(s => s.ONID == onid && s.TSID == tsid && s.SID == sid)
-                                      .Select(s => s.service_name).FirstOrDefault() ?? string.Empty;
-                }
-
-                var program = new
-                {
-                    title = currentTitle,
-                    start = Out.Time(info.start_time),
-                    durationMinutes = duration / 60,
-                    station,
-                };
-                if (disabled) { preset.Data.IsEnable = false; }
-                var presetList = presets.Select(p => new { id = p.Key, name = p.Value.Name }).ToList();
-
-                ReserveData existing = FindReserve(cmd, onid, tsid, sid, eid);
-                if (existing != null)
-                {
-                    return Out.Json(new { reserved = false, alreadyReserved = true, program, reserve = Describe(existing), warning = Warning(existing) });
-                }
-                if (!apply)
-                {
-                    return Out.Json(new { reserved = false, apply, program, preset = new { id = presetId, name = preset.Name, recSetting = Settings(preset.Data) }, presets = presetList });
-                }
-
-                var reserve = new ReserveData
-                {
-                    Title = currentTitle,
-                    StartTime = info.start_time,
-                    StartTimeEpg = info.start_time,
-                    DurationSecond = duration,
-                    StationName = station,
-                    OriginalNetworkID = onid,
-                    TransportStreamID = tsid,
-                    ServiceID = sid,
-                    EventID = eid,
-                    RecSetting = preset.Data,
-                };
-                err = cmd.SendAddReserve(new List<ReserveData> { reserve });
-                if (err != ErrCode.CMD_SUCCESS) { return Out.Error("予約の追加に失敗しました: " + err); }
-
-                ReserveData added = FindReserve(cmd, onid, tsid, sid, eid);
-                if (added == null) { return Out.Error("予約の追加は受け付けられましたが、予約一覧に見つかりません。EpgTimer で確認してください。"); }
-                return Out.Json(new { reserved = true, program, preset = new { id = presetId, name = preset.Name }, reserve = Describe(added), warning = disabled && !added.RecSetting.IsEnable ? null : Warning(added) });
+                var id = new ProgramId((ushort)target.Ids.OriginalNetworkId, (ushort)target.Ids.TransportStreamId, (ushort)target.Ids.ServiceId, (ushort)target.Ids.EventId);
+                return Reserve(_srv.Create(), id, target.Title, apply, presetId, disabled);
             }
             catch (Exception ex)
             {
@@ -134,23 +58,101 @@ namespace EdcbLogMcp
             }
         }
 
-        /// <summary>[字] [再] などの記号と空白の違いは無視して、番組名を比べる</summary>
-        static string NormalizeTitle(string title)
+        /// <summary>
+        /// 番組を予約する。apply=false なら、予約する内容を返すだけ。
+        /// イベントIDは使い回されるので、サーバーの現在の番組名が title と同じ時だけ予約する。
+        /// </summary>
+        internal static string Reserve(CtrlCmdUtil cmd, ProgramId id, string title, bool apply, int presetId, bool disabled)
         {
-            return Regex.Replace(title ?? string.Empty, @"\[[^\]]{1,4}\]|\s", string.Empty);
+            var info = new EpgEventInfo();
+            ErrCode err = cmd.SendGetPgInfo(id.Key, ref info);
+            if (err != ErrCode.CMD_SUCCESS)
+            {
+                return Out.Error("サーバーの番組表に、この番組がありません(" + err + ")。番組表が更新されたか、サーバーに接続できません。");
+            }
+            string currentTitle = info.ShortInfo == null ? string.Empty : info.ShortInfo.event_name;
+            if (!IsSameTitle(currentTitle, title))
+            {
+                return Out.Error("サーバーの番組表では、同じIDの番組名が違います。指定: 「" + title + "」 / 現在: 「" + currentTitle + "」。予約していません。");
+            }
+            if (info.StartTimeFlag == 0) { return Out.Error("開始時刻が未定の番組は、予約できません。"); }
+            uint duration = info.DurationFlag == 0 ? 300 : info.durationSec;
+            if (info.start_time.AddSeconds(duration) < DateTime.Now) { return Out.Error("放送が終わっています。予約していません。"); }
+
+            var presets = SrvConnection.LoadRecPresets(cmd);
+            if (!presets.TryGetValue(presetId, out var preset))
+            {
+                return Out.Error("録画プリセット " + presetId + " はありません。使える番号: " +
+                                 string.Join("、", presets.Select(p => p.Key + "=" + p.Value.Name)));
+            }
+
+            var services = new List<EpgServiceInfo>();
+            string station = string.Empty;
+            if (cmd.SendEnumService(ref services) == ErrCode.CMD_SUCCESS)
+            {
+                station = services.Where(s => s.ONID == id.Onid && s.TSID == id.Tsid && s.SID == id.Sid)
+                                  .Select(s => s.service_name).FirstOrDefault() ?? string.Empty;
+            }
+
+            var program = new
+            {
+                title = currentTitle,
+                start = Out.Time(info.start_time),
+                durationMinutes = duration / 60,
+                station,
+            };
+            if (disabled) { preset.Data.IsEnable = false; }
+            var presetList = presets.Select(p => new { id = p.Key, name = p.Value.Name }).ToList();
+
+            // サブチャンネルなどで同時に放送される同じ番組の予約も、予約済みとみなす
+            List<ReserveData> before = ReserveListTools.EnumReserve(cmd);
+            ReserveData existing = FindReserve(before, new[] { id.Key }.Concat(ReserveListTools.SharedEventKeys(info)));
+            if (existing != null)
+            {
+                return Out.Json(new { reserved = false, alreadyReserved = true, program, reserve = Describe(existing), warning = Warning(existing) });
+            }
+            if (!apply)
+            {
+                return Out.Json(new { reserved = false, apply, program, preset = new { id = presetId, name = preset.Name, recSetting = Settings(preset.Data) }, presets = presetList });
+            }
+
+            var reserve = new ReserveData
+            {
+                Title = currentTitle,
+                StartTime = info.start_time,
+                StartTimeEpg = info.start_time,
+                DurationSecond = duration,
+                StationName = station,
+                OriginalNetworkID = id.Onid,
+                TransportStreamID = id.Tsid,
+                ServiceID = id.Sid,
+                EventID = id.Eid,
+                RecSetting = preset.Data,
+            };
+            err = cmd.SendAddReserve(new List<ReserveData> { reserve });
+            if (err != ErrCode.CMD_SUCCESS) { return Out.Error("予約の追加に失敗しました: " + err); }
+
+            List<ReserveData> after = ReserveListTools.EnumReserve(cmd);
+            ReserveData added = FindReserve(after, new[] { id.Key });
+            if (added == null) { return Out.Error("予約の追加は受け付けられましたが、予約一覧に見つかりません。EpgTimer で確認してください。"); }
+            return Out.Json(new { reserved = true, program, preset = new { id = presetId, name = preset.Name }, reserve = Describe(added), warning = disabled && !added.RecSetting.IsEnable ? null : Warning(added), affected = Affected(before, after, added.ReserveID) });
         }
 
-        static ReserveData FindReserve(CtrlCmdUtil cmd, ushort onid, ushort tsid, ushort sid, ushort eid)
+        /// <summary>[字] [再] などの記号と空白の違いは無視して、番組名を比べる。[前] [後] や [1] は、別の番組の印なので、残して比べる</summary>
+        internal static bool IsSameTitle(string a, string b)
         {
-            var list = new List<ReserveData>();
-            ErrCode err = cmd.SendEnumReserve(ref list);
-            if (err != ErrCode.CMD_SUCCESS) { throw new InvalidOperationException("予約一覧を読めませんでした: " + err); }
-            return list.FirstOrDefault(r => r.OriginalNetworkID == onid && r.TransportStreamID == tsid && r.ServiceID == sid && r.EventID == eid);
+            static string Normalize(string title) { return Regex.Replace(title ?? string.Empty, @"\[[^\]前後上中下0-9][^\]]{0,3}\]|\s", string.Empty); }
+            return Normalize(a) == Normalize(b);
+        }
+
+        static ReserveData FindReserve(List<ReserveData> list, IEnumerable<ulong> keys)
+        {
+            return keys.Select(k => list.FirstOrDefault(r => ReserveListTools.EventKey(r) == k)).FirstOrDefault(r => r != null);
         }
 
         static object Describe(ReserveData r)
         {
-            return new { reserveId = r.ReserveID, start = Out.Time(r.StartTime), recSetting = Settings(r.RecSetting) };
+            return new { reserveId = r.ReserveID, start = Out.Time(r.StartTime), station = r.StationName, recSetting = Settings(r.RecSetting) };
         }
 
         static readonly string[] RecModeNames = { "全サービス", "指定サービスのみ", "全サービス(デコード処理なし)", "指定サービスのみ(デコード処理なし)", "視聴" };
@@ -178,11 +180,24 @@ namespace EdcbLogMcp
             };
         }
 
+        /// <summary>
+        /// 予約の追加や、有効に戻したことで、チューナーが足りなくなった、ほかの予約。無ければ null。
+        /// 重なった時に、後から入れた予約が優先されて、前からある予約が録画できなくなることがあるため。
+        /// </summary>
+        internal static object Affected(List<ReserveData> before, List<ReserveData> after, uint changedId)
+        {
+            Dictionary<uint, byte> old = before.ToDictionary(r => r.ReserveID, r => r.OverlapMode);
+            var list = after
+                .Where(r => r.ReserveID != changedId && r.RecSetting.IsEnable && old.TryGetValue(r.ReserveID, out byte mode) && mode < r.OverlapMode)
+                .Select(r => new { id = r.ReserveID, start = Out.Time(r.StartTime), title = r.Title, station = r.StationName, warning = Warning(r) }).ToList();
+            return list.Count == 0 ? null : list;
+        }
+
         internal static string Warning(ReserveData r)
         {
             if (!r.RecSetting.IsEnable) { return "この予約は「無効」なので、録画されません。"; }
             if (r.OverlapMode == 2) { return "チューナーが足りないため、録画できません。"; }
-            if (r.OverlapMode == 1) { return "他の予約と重なり、チューナー不足の予約があります。"; }
+            if (r.OverlapMode == 1) { return "チューナーが足りず、他の予約と重なる部分が録画できません(一部だけの録画になります)。"; }
             return null;
         }
     }

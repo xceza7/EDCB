@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    EDCB の「録画ログ」「検索ログ」(SQL Server)を、AI(MCPクライアント)から読み取るための MCP サーバー。
-    stdio で動くローカル専用のプログラムで、読み取り専用。EpgTimer本体とは独立しており、無くても EDCB は今までどおり使える。
+    EDCB の「録画ログ」「検索ログ」(SQL Server)を、AI(MCPクライアント)から調べ、
+    頼まれた時だけ、予約などの操作をするための MCP サーバー。stdio で動くローカル専用のプログラム。EpgTimer本体とは独立しており、無くても EDCB は今までどおり使える。
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

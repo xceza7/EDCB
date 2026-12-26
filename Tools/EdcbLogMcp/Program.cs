@@ -20,6 +20,8 @@ builder.Services
     .WithTools<SearchLogTools>()
     .WithTools<RecordedCheckTools>()
     .WithTools<ReserveTools>()
-    .WithTools<ReserveListTools>();
+    .WithTools<ReserveListTools>()
+    .WithTools<ReserveChangeTools>()
+    .WithTools<ProgramTools>();
 
 await builder.Build().RunAsync();

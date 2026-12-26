@@ -1,8 +1,8 @@
 # EdcbLogMcp
 
-EDCB の「録画ログ」「検索ログ」と、予約一覧・自動予約登録を、AI(Claude Code、Claude Desktop など)に**調べさせる**ための、追加のプログラムです。
+EDCB の「録画ログ」「検索ログ」と、番組表・予約一覧・自動予約登録を、AI(Claude Code、Claude Desktop など)に**調べさせる**ための、追加のプログラムです。頼んだ時だけ、予約もさせられます。
 
-- **書き込むのは、検索ログの「チェック済み」と、予約の追加だけです。** それ以外は読み取り専用で、予約の変更・削除など、ほかの EDCB の操作はできません。
+- **書き込むのは、頼んだ時だけです。** できるのは、予約の追加・削除、予約の有効/無効の切り替え、検索ログの「チェック済み」です。それ以外は読み取り専用で、自動予約登録の変更や、録画ファイルの削除など、ほかの EDCB の操作はできません。
 - **無くても困りません。** このプログラムが無くても、EDCB は今までどおり使えます。AI は、人間の操作の代わりではなく、上乗せです。
 - **ネットワークに公開しません。** AI を動かす PC の中だけで動きます。外出先からは、スマホの Claude アプリで、その PC の Claude Code を操作して使います(Google Antigravity でも使えます。下の「スマホから使う」)。
 
@@ -25,9 +25,18 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 - 「検索ログの『○○』の番組を予約して」(頼んだ番組だけを予約します。録画設定は、録画プリセット「デフォルト」。「無効で予約して」と頼むと、録画されない「無効」の予約にします。サーバーの番組表と番組名が違う番組、放送が終わった番組は、予約しません)
 - 「予約一覧を見せて」「録画できない予約はある?」
 - 「予約のうち、もう録画済みのものは?」(番組名に話数も副題も無い番組は、どの回か分からないので、別の回かもしれないものとして示します)
-- 「自動予約登録の一覧を見せて」「自動予約登録のうち、当たる番組が無いものは?」(見るだけです。予約と自動予約登録の変更・削除は、EpgTimer で行います)
+- 「自動予約登録の一覧を見せて」「自動予約登録のうち、当たる番組が無いものは?」(見るだけです。自動予約登録の変更・削除は、EpgTimer で行います)
+- 「明日の夜の、BS の映画を探して」「『○○』の放送予定はある?」(番組表の全体から、これから放送される番組を探します。予約済みか、録画済みかも示します)
+- 「今の検索結果の、2番目を予約して」「無効で登録して」(検索で見つけた番組を予約します。検索ログの番組の予約と、同じ動作です)
+- 「『○○』の予約を無効にして」「有効に戻して」(予約一覧に残したまま、録画しないようにします。ほかの録画設定は変わりません)
+- 「『○○』の予約を削除して」(元には戻せず、予約し直すことになります。迷う時は、無効にします)
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
+
+予約の追加・削除と、有効/無効の切り替えは、AI が対象の番組を示し、あなたが了承してから行います。時間の重なる予約でチューナーが足りなくなり、前からあった予約が録画できなくなる時は、その予約も伝えます。次の予約は、断ります。
+
+- **録画中か、間もなく録画が始まる予約**は、無効にも削除にもしません。録画が、途中で止まるためです。
+- **自動予約登録の条件に合う予約**は、削除しません。消しても、サーバーが作り直すためです。録画しないなら、無効にします。
 
 検索ログは、**これから放送される番組**に、録画すべきものが無いかを確かめるためのものです。AI は、特に頼まなければ、放送が終わった番組を見ません(件数にも数えません)。過去を調べたいときだけ、そう頼みます(例: 「放送終了分について調べて」)。
 
@@ -38,7 +47,7 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 外出先から調べたいときは、**Claude Code の Remote Control** を使います。スマホの Claude アプリから、家の PC で動いている Claude Code に頼めます。実際に動くのは PC の上で、スマホは会話の画面です。
 
 - PC から外向きの HTTPS で通信するだけで、外からの接続を受けるポートは開きません。EDCB や SQL Server を、インターネットに公開する必要はありません。
-- 遠隔にするのは Claude Code の Remote Control で、このプログラムではありません。このプログラムは、その Claude Code が、録画ログ・検索ログを読み、検索ログの「チェック済み」を付け、予約を追加できるようにします。
+- 遠隔にするのは Claude Code の Remote Control で、このプログラムではありません。このプログラムは、その Claude Code が、録画ログ・検索ログ・番組表を読み、予約などの操作をできるようにします。
 
 **手順**
 
@@ -52,7 +61,7 @@ AI が出した指摘は、あくまで参考です。判定を直すかどう�
 - PC を起動したままにして、`claude` を動かし続けます。閉じると、つながらなくなります。
 - Claude の有料プランで、claude.ai にログインします。API キーでは、使えません(<https://code.claude.com/docs/en/remote-control>)。
 - `edcb-log` は、登録したフォルダでだけ使えます。Remote Control は、登録したフォルダで起動します(「準備」の手順2)。
-- `search_log_mark_checked` と `search_log_reserve` 以外のツールは、読み取り専用です。実行の確認を出さないようにするには、`permissions.allow` に `mcp__edcb-log` を加えます(チェックを付けるツールと、予約するツールも、確認なしで実行されるようになります)。
+- 書き込むツールは、`search_log_mark_checked` `search_log_reserve` `program_reserve` `reserve_set_enabled` `reserve_delete` の5つです。ほかは、読み取り専用です。読み取りの確認を出さないようにするには、`permissions.allow` に、読み取り専用のツールを、1つずつ加えます(例: `mcp__edcb-log__program_search`)。`mcp__edcb-log` とだけ書くと、予約の削除も、確認なしで実行されるようになります。
 
 **Claude Desktop の「Code」タブで使う場合**
 
@@ -75,7 +84,7 @@ Claude Code の代わりに、Antigravity の CLI(`agy`)と、スマホの Googl
 4. スマホの Antigravity アプリに、PC の `agy` と同じ Google アカウントでログインし、デバイスの一覧から PC を選びます。
 5. 「検索ログの一覧を見せて」のように頼みます。ツールの実行の許可を求められたら、許可します。
 
-- チェックを付けるツール(`search_log_mark_checked`)と、予約するツール(`search_log_reserve`)は、「常に許可」にせず、内容を見て、その都度許可します。
+- 書き込むツール(`search_log_mark_checked` `search_log_reserve` `program_reserve` `reserve_set_enabled` `reserve_delete`)は、「常に許可」にせず、内容を見て、その都度許可します。
 - `agy remote-control start` は、常駐して、PC の起動時にも動きます。使うときだけつなぐなら、実行しません。
 
 ## 準備(最初の1回)
@@ -141,7 +150,7 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 録画ログには、見た番組・録画した番組の履歴が入っています。AI に調べさせると、その一部が、**AI に渡ります**。AI が外部のサービスなら、そこへ送られます。使う前に、Claude Code や Claude Desktop などの、データの扱いを確認してください。スマホから使う場合(Remote Control)は、ツールの活動を含む会話の記録が、Anthropic のサーバーにも保存されると、公式に説明されています。Antigravity を使う場合は、Google に送られます。
 
-渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文(頼んだ時だけ)と、予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
+渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文(頼んだ時だけ)と、番組表の検索結果・予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
 
 ## うまく動かないとき
 
@@ -179,9 +188,11 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | `RecLogTools.cs` | 録画ログのツール(`rec_log_check` / `rec_log_search` / `rec_log_get`)と、録画ログの一覧の保持 |
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
 | `RecordedCheckTools.cs` | 録画済み判定とチェックのツール(`search_log_check_recorded` / `search_log_mark_checked`) |
-| `ReserveTools.cs` | 予約の追加(`search_log_reserve`) |
+| `ReserveTools.cs` | 検索ログの番組の予約(`search_log_reserve`)と、予約の追加の本体 |
 | `ReserveListTools.cs` | 予約一覧と自動予約登録の一覧(`reserve_list` / `auto_add_list`) |
-| `SrvConnection.cs` | EpgTimerSrv への接続と、録画プリセットの読み込み |
+| `ReserveChangeTools.cs` | 今ある予約の有効/無効と削除(`reserve_set_enabled` / `reserve_delete`) |
+| `ProgramTools.cs` | 番組表の検索と、見つけた番組の予約(`program_search` / `program_reserve`) |
+| `SrvConnection.cs` | EpgTimerSrv への接続と、チャンネル一覧・録画プリセットの読み込み |
 | `..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs` ほか | EpgTimerSrv との通信。`CtrlCmdDef.cs` `DefineEnum.cs` `CopyObj.cs` `EpgContentDataEx.cs` と共に、EpgTimer と**同じソース**を取り込む。足りない定義は `CtrlCmdDefStub.cs` |
 | `..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs` | 録画済み判定の本体。EpgTimer と**同じソース**を、ビルドに取り込む(`EdcbLogMcp.csproj` の `Compile Include` + `Link`) |
 
@@ -191,7 +202,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 ## ツール
 
-`search_log_mark_checked` と `search_log_reserve`(`readOnlyHint=false`)以外は `readOnlyHint=true`。全て `destructiveHint=false`、`idempotentHint=true`、`openWorldHint=false`。結果は、JSON の文字列(日本語はエスケープしない)で返す。失敗は `{"error": "…"}`。
+`search_log_mark_checked` `search_log_reserve` `program_reserve` `reserve_set_enabled` `reserve_delete` は `readOnlyHint=false`、ほかは `readOnlyHint=true`。`reserve_set_enabled` と `reserve_delete` だけ `destructiveHint=true`。全て `idempotentHint=true`、`openWorldHint=false`。結果は、JSON の文字列(日本語はエスケープしない)で返す。失敗は `{"error": "…"}`。
 
 状態の名前: `予約済み` `録画完了` `視聴済み` `録画異常` `無効登録` `不明` `放送中止`、記録なしは `NONE`。状態の引数は、「録画完了,視聴済み」のように、名前(または数値)を `,` `、` 空白 `|` で区切る。
 
@@ -280,7 +291,7 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 
 ### search_log_reserve
 
-検索結果の番組を EpgTimerSrv に予約する。予約の変更・削除はしない。
+検索結果の番組を EpgTimerSrv に予約する。
 
 | 引数 | 内容 |
 |---|---|
@@ -289,7 +300,7 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 | `presetId` | 録画プリセットの番号(既定0) |
 | `disabled` | `true` で「無効」の予約にする(録画されない。既定 `false`) |
 
-サーバーの現在の番組情報と照合し、番組が無い、番組名が違う(`[字]` などの記号と空白は無視)、開始時刻が未定、放送が終わっている場合は、予約しない。同じ番組の予約があれば、追加しない。返す値: `reserved`、`program`、`preset`、`presets`(確認の時)、`reserve`、`alreadyReserved`、`warning`(予約が無効、チューナー不足)。
+サーバーの現在の番組情報と照合し、番組が無い、番組名が違う(`[字]` などの記号と空白は無視。`[前]` `[後]` `[1]` などは区別する)、開始時刻が未定、放送が終わっている場合は、予約しない。同じ番組の予約があれば(サブチャンネルなどで同時に放送される、同じ番組の予約を含む)、追加しない。返す値: `reserved`、`program`、`preset`、`presets`(確認の時)、`reserve`、`alreadyReserved`、`warning`(予約が無効、チューナー不足)、`affected`(この予約のために、チューナーが足りなくなった、ほかの予約。サーバーは、時間が重なると、後から入れた予約を優先することがあるため)。
 
 接続先: `EpgTimer.exe.xml` と同じフォルダに `EpgTimerSrv.exe` があれば、この PC のサーバー。無ければ、`NWServerIP` / `NWServerPort`。
 
@@ -308,6 +319,78 @@ EpgTimerSrv の予約一覧を、開始時刻の順に返す。
 - `kind` は、EpgTimer の予約方法と同じ(「キーワード予約」「プログラム自動予約」「個別予約(EPG)」「個別予約(プログラム)」)。`matchedKeyword` は、キーワード予約のコメントにあるキーワード。
 - 録画済みの照合は、`search_log_check_recorded` と同じ規則。ただし、予約そのものが録画ログに「予約済み」で載っているので、録画完了・視聴済みだけを対象にする。ジャンルと番組の説明は、サーバーの番組情報から取る。ジャンルが無ければ、ジャンルでは絞らない。
 - `recorded.episodeUnknown` は、予約の番組名に話数も副題も無く、番組の説明も同じではないもの(説明が40文字未満の場合を含む)。連続番組なら、別の回のことが多い。
+
+### reserve_set_enabled
+
+今ある予約1件を、無効(予約一覧に残るが、録画されない)にする、または有効に戻す。
+
+| 引数 | 内容 |
+|---|---|
+| `reserveId` (必須) | 予約の ID(`reserve_list` の `id`) |
+| `title` (必須) | 予約の番組名。違えば、何もしない(比べ方は `search_log_reserve` と同じ) |
+| `enabled` (必須) | `false` で無効、`true` で有効 |
+| `apply` | `true` で実行する。既定 `false` は対象を返すだけ |
+
+サーバーから読んだ予約の、有効/無効だけを変えて送り返す。録画中か、間もなく始まる有効な予約は、無効にしない(下の「録画中の予約」)。放送が終わった予約は、有効にしない。返す値: `changed`、`alreadySet`、`reserve`、`warning`(チューナー不足と、「録画済みなら無効」の自動予約登録に当たるので、サーバーがまた無効にすることがある場合)、`affected`(`search_log_reserve` と同じ)、`settingChanged`(サーバーの設定 `FixNoRecToServiceOnly` により、録画モードが変わった時)。
+
+### reserve_delete
+
+今ある予約1件を削除する。
+
+| 引数 | 内容 |
+|---|---|
+| `reserveId` (必須) | 予約の ID(`reserve_list` の `id`) |
+| `title` (必須) | 予約の番組名。違えば、何もしない |
+| `apply` | `true` で削除する。既定 `false` は対象を返すだけ |
+
+次の予約は、削除しない。
+
+- 録画中か、間もなく始まる、有効な予約。
+- 有効な自動予約登録の条件に合う予約。消しても、サーバーが作り直すため。`kind` ではなく、条件をサーバーで検索して決めるので、個別に入れた予約でも、条件に合えば断る。条件から外れたキーワード予約と、放送が既に始まった無効の予約は、作り直されないので、削除できる。検索に失敗した時も、削除しない。
+
+返す値: `deleted`、`reserve`(削除した予約の内容。`programId` と `title` を `program_reserve` に渡せば、予約し直せる。録画設定は、録画プリセットのものになる)。
+
+### 録画中の予約
+
+サーバーは、録画中の予約でも、削除と無効化を受け付け、録画を止める。そのため、**開始時刻 − 開始マージン − 60秒**を過ぎた有効な予約は、録画中とみなして断る。開始マージンは、予約に指定が無ければ、サーバーの既定値(`EpgTimerSrv.ini` の `StartMargin`)。現在時刻は、MCP サーバーを動かしている PC の時計。
+
+### program_search
+
+EpgTimerSrv の番組表から、放送が終わっていない番組を探し、開始時刻の順に返す。
+
+| 引数 | 内容 |
+|---|---|
+| `keyword` | 検索語。空白で区切ると AND、`|` で区切ると OR。全角・半角と、大文字・小文字は区別しない(サーバーの番組検索と同じ) |
+| `notKeyword` | 除外する語。空白で区切ると、どれかを含む番組を除く |
+| `titleOnly` | 番組名だけを探す(既定 `false`。番組の説明も探す) |
+| `regex` | `keyword` と `notKeyword` を正規表現とみなす(既定 `false`)。英数字と記号は半角、カナは全角で書く(サーバーが、番組の側だけを、その形にそろえるため) |
+| `station` | 放送局名の一部。`,` で区切ると、どれか。全角・半角と空白の違いは無視 |
+| `network` | `地デジ` `BS` `CS`。`,` で区切ると、どれか |
+| `genre` | ジャンルの大分類の番号の配列(`rec_log_check` と同じ番号)。どれかに当たる番組 |
+| `from` / `to` | 開始日時で絞る(`from` 以上、`to` 未満) |
+| `checkRecorded` | 録画済みかを、録画ログと照合する(既定 `true`) |
+| `includeDescription` | 説明文も返す(既定 `false`。400文字まで) |
+| `limit` / `offset` | 1〜200(既定50) / 既定0 |
+
+条件は、1つ以上必要。返す値: `total`、`offset`、`count`、`stationCount`(検索した放送局の数)、`recordedError`、`programs`(`id` `start` `durationMinutes` `title` `station` `genre` `pay`(有料放送) `reserved`(`reserveId` `enabled` `warning`) `recorded` `description`)。
+
+- `id` は「ネットワーク-TS-サービス-イベント」の番号。
+- 検索する放送局は、`ChSet5.txt` の検索対象(EpgTimer の番組検索で、最初から選ばれている局)。`station` で指定した局が、その中に無ければ、全ての局から探す。それでも無い局が1つでもあれば、エラーにする。
+- サブチャンネルなどで同時に放送される同じ番組は、1件にまとめる(EpgTimer の `IsGroupMainEvent` と同じ区別)。
+- `recorded` の照合の規則は、`reserve_list` と同じ。録画ログの SQL Server につながらない時は、`recordedError` を付けて、検索結果だけを返す。
+- サーバーは、正規表現の誤りをエラーにせず、0件とする。そのため、誤りと、サーバー(VBScript の正規表現)で使えない `(?<=` `(?i)` など、全角の英数字・記号と半角カナは、検索の前にエラーにする。
+
+### program_reserve
+
+`program_search` で見つけた番組を、EpgTimerSrv に予約する。
+
+| 引数 | 内容 |
+|---|---|
+| `programId` (必須) | 番組の ID(`program_search` の `id`) |
+| `title` (必須) | 番組名。サーバーの番組名と違えば、予約しない |
+| `apply` / `presetId` / `disabled` | `search_log_reserve` と同じ |
+
+予約の処理と、返す値は、`search_log_reserve` と同じ(`ReserveTools.Reserve`)。
 
 ### auto_add_list
 
@@ -348,7 +431,7 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 
 ## 安全性
 
-- EpgTimerSrv への変更は、`search_log_reserve` の予約の追加だけ。
+- EpgTimerSrv への変更は、予約の追加(`search_log_reserve` `program_reserve`)、有効/無効(`reserve_set_enabled`)、削除(`reserve_delete`)だけ。どれも1回に1件で、`apply=true` の時だけ。番組名も渡させ、サーバーの番組名と違えば、何もしない(`search_log_reserve` は、検索ログの番組名と比べる)。
 - データベースへの書き込みは、`EdcbDb.MarkCheckedAsync` の固定の UPDATE(`searchLogResult.confirmed` を 1 にする)だけ。ID は SQL のパラメータで渡し、1回の呼び出しを1つのトランザクションにする。
 - 読み取りの SQL は SELECT だけ。`SELECT` で始まらない文、複数の文(`;`)、`SELECT … INTO` は、DB に接続する前に拒否する(`EdcbDb.QueryAsync`)。
 - 値は、全て SQL のパラメータで渡す。連結するのは、固定の文と、整数だけの `IN (…)` のみ。`LIKE` の検索語は、`% _ [ \` をエスケープする。
@@ -367,4 +450,4 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 
 ## 返す情報(個人の記録)
 
-返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、予約、自動予約登録の条件、(求められた時だけ)説明文と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。
+返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、番組表の番組、予約、自動予約登録の条件、(求められた時だけ)説明文と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。

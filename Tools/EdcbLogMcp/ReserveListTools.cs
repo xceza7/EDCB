@@ -32,7 +32,7 @@ namespace EdcbLogMcp
         }
 
         [McpServerTool(Name = "reserve_list", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-        [Description("EpgTimerSrv の予約一覧(これから録画する番組)を、開始時刻の順に返す。読むだけで、予約の変更・削除はできない。" +
+        [Description("EpgTimerSrv の予約一覧(これから録画する番組)を、開始時刻の順に返す。読むだけで、何も変更しない。" +
                      "warning があれば利用者に伝える(チューナー不足で録画できない等)。" +
                      "「予約のうち録画済みのものは?」と聞かれた時は checkRecorded=true にする。recorded が付いた番組は、録画ログに録画済みの同じ番組がある。" +
                      "ただし recorded.episodeUnknown=true は、予約の番組名に話数も副題も無く、番組の説明も違うので、どの回か分からないもの。連続番組なら別の回のことが多いので、「録画済み」とは言わず、別の回かもしれないと伝える。" +
@@ -59,7 +59,6 @@ namespace EdcbLogMcp
                 {
                     (RecEntry Entry, bool EpisodeUnknown) found = default;
                     recorded?.TryGetValue(r.ReserveID, out found);
-                    RecEntry e = found.Entry;
                     return new
                     {
                         id = r.ReserveID,
@@ -71,14 +70,7 @@ namespace EdcbLogMcp
                         kind = Kind(r),
                         matchedKeyword = MatchedKeyword(r),
                         warning = r.RecSetting.IsEnable ? ReserveTools.Warning(r) : null,
-                        recorded = e == null ? null : new
-                        {
-                            id = e.Id,
-                            status = Status.Name(e.Status),
-                            start = Out.Time(e.Start),
-                            title = e.Title,
-                            episodeUnknown = TrueOrNull(found.EpisodeUnknown),
-                        },
+                        recorded = DescribeRecorded(found),
                         recSetting = includeSettings ? ReserveTools.Settings(r.RecSetting) : null,
                     };
                 }).ToList();
@@ -213,24 +205,44 @@ namespace EdcbLogMcp
             {
                 EpgEventInfo info = null;
                 if (IsEpgReserve(r)) { events.TryGetValue(EventKey(r), out info); }
-                int[] genre = Genre.Level1(info?.ContentInfo?.nibbleList);
-                // 予約そのものも、録画ログに「予約済み」で載っているので、録画済みの状態だけを対象にする
-                TitleKey key = TitleMatcher.Parse(r.Title);
-                string description = info?.ShortInfo?.text_char ?? string.Empty;
-                RecEntry e = RecordedCheckTools.FindSame(index, key, genre.Length == 0 ? null : genre, description, Recorded);
-                if (e == null) { continue; }
-                // 番組名に話数も副題も無いと、録画済みのどの回とも一致する。番組の説明まで同じなら、同じ回とみなせる
-                bool episodeUnknown = key.Episode == null && key.Subtitle.Length == 0 && !TitleMatcher.IsSameDescription(description, e.Description);
-                found[r.ReserveID] = (e, episodeUnknown);
+                (RecEntry Entry, bool EpisodeUnknown) result = FindRecorded(index, r.Title, info);
+                if (result.Entry != null) { found[r.ReserveID] = result; }
             }
             return found;
+        }
+
+        /// <summary>同じ番組の、録画済み(録画完了・視聴済み)の記録を探す。無ければ Entry が null。info は、サーバーの番組情報(無ければ null)</summary>
+        internal static (RecEntry Entry, bool EpisodeUnknown) FindRecorded(List<RecEntry> index, string title, EpgEventInfo info)
+        {
+            int[] genre = Genre.Level1(info?.ContentInfo?.nibbleList);
+            // 予約そのものも、録画ログに「予約済み」で載っているので、録画済みの状態だけを対象にする
+            TitleKey key = TitleMatcher.Parse(title);
+            string description = info?.ShortInfo?.text_char ?? string.Empty;
+            RecEntry e = RecordedCheckTools.FindSame(index, key, genre.Length == 0 ? null : genre, description, Recorded);
+            if (e == null) { return default; }
+            // 番組名に話数も副題も無いと、録画済みのどの回とも一致する。番組の説明まで同じなら、同じ回とみなせる
+            bool episodeUnknown = key.Episode == null && key.Subtitle.Length == 0 && !TitleMatcher.IsSameDescription(description, e.Description);
+            return (e, episodeUnknown);
+        }
+
+        internal static object DescribeRecorded((RecEntry Entry, bool EpisodeUnknown) found)
+        {
+            RecEntry e = found.Entry;
+            return e == null ? null : new
+            {
+                id = e.Id,
+                status = Status.Name(e.Status),
+                start = Out.Time(e.Start),
+                title = e.Title,
+                episodeUnknown = TrueOrNull(found.EpisodeUnknown),
+            };
         }
 
         /// <summary>
         /// 自動予約登録の条件ごとに、当たる番組を探す。EpgTimer と同じく、無効の登録も、有効とみなして探す。
         /// サーバーから条件の数だけ結果が返らなければ null。
         /// </summary>
-        static List<List<EpgEventInfo>> Search(CtrlCmdUtil cmd, List<EpgAutoAddData> rules)
+        internal static List<List<EpgEventInfo>> Search(CtrlCmdUtil cmd, List<EpgAutoAddData> rules)
         {
             var hits = new List<List<EpgEventInfo>>();
             if (rules.Count == 0) { return hits; }
@@ -239,22 +251,22 @@ namespace EdcbLogMcp
             return cmd.SendSearchPgByKey(keys, ref hits) == ErrCode.CMD_SUCCESS && hits.Count == rules.Count ? hits : null;
         }
 
-        static List<ReserveData> EnumReserve(CtrlCmdUtil cmd)
+        internal static List<ReserveData> EnumReserve(CtrlCmdUtil cmd)
         {
             var list = new List<ReserveData>();
             Check(cmd.SendEnumReserve(ref list), "予約一覧");
             return list.OrderBy(r => r.StartTime).ThenBy(r => r.ReserveID).ToList();
         }
 
-        static void Check(ErrCode err, string what)
+        internal static void Check(ErrCode err, string what)
         {
             if (err != ErrCode.CMD_SUCCESS) { throw new InvalidOperationException("EpgTimerSrv から、" + what + "を読めませんでした: " + err); }
         }
 
-        static bool IsEpgReserve(ReserveData r) { return r.EventID != 0xFFFF; }
+        internal static bool IsEpgReserve(ReserveData r) { return r.EventID != 0xFFFF; }
 
         /// <summary>EpgTimer の「予約方法」と同じ(ReserveDataEx.cs の ReserveMode)</summary>
-        static string Kind(ReserveData r)
+        internal static string Kind(ReserveData r)
         {
             bool auto = r.Comment.Length > 0 && !r.Comment.EndsWith('$');
             return IsEpgReserve(r) ? (auto ? "キーワード予約" : "個別予約(EPG)") : (auto ? "プログラム自動予約" : "個別予約(プログラム)");
@@ -268,7 +280,7 @@ namespace EdcbLogMcp
         }
 
         /// <summary>プログラム自動予約登録に当たる予約か(EpgTimer の ManualAutoAddData.CheckPgHit と同じ条件)</summary>
-        static bool IsMadeBy(ReserveData r, ManualAutoAddData rule)
+        internal static bool IsMadeBy(ReserveData r, ManualAutoAddData rule)
         {
             return !IsEpgReserve(r) &&
                 r.OriginalNetworkID == rule.originalNetworkID && r.TransportStreamID == rule.transportStreamID && r.ServiceID == rule.serviceID &&
@@ -277,7 +289,7 @@ namespace EdcbLogMcp
         }
 
         /// <summary>放送が終わったか。長さが未定なら5分とみなす(検索ログと同じ)</summary>
-        static bool IsOver(EpgEventInfo e)
+        internal static bool IsOver(EpgEventInfo e)
         {
             return e.StartTimeFlag != 0 && e.start_time.AddSeconds(e.DurationFlag == 0 ? 300 : e.durationSec) < DateTime.Now;
         }
@@ -301,12 +313,19 @@ namespace EdcbLogMcp
                 "不明(" + (key >> 32 & 0xFFFF) + "-" + (key >> 16 & 0xFFFF) + "-" + (key & 0xFFFF) + ")";
         }
 
-        static ulong ServiceKey(ushort onid, ushort tsid, ushort sid) { return (ulong)onid << 32 | (ulong)tsid << 16 | sid; }
-        static ulong EventKey(ReserveData r) { return ServiceKey(r.OriginalNetworkID, r.TransportStreamID, r.ServiceID) << 16 | r.EventID; }
-        static ulong EventKey(EpgEventInfo e) { return ServiceKey(e.original_network_id, e.transport_stream_id, e.service_id) << 16 | e.event_id; }
+        internal static ulong ServiceKey(ushort onid, ushort tsid, ushort sid) { return (ulong)onid << 32 | (ulong)tsid << 16 | sid; }
+        internal static ulong EventKey(ReserveData r) { return ServiceKey(r.OriginalNetworkID, r.TransportStreamID, r.ServiceID) << 16 | r.EventID; }
+        internal static ulong EventKey(EpgEventInfo e) { return ServiceKey(e.original_network_id, e.transport_stream_id, e.service_id) << 16 | e.event_id; }
+
+        /// <summary>同じ番組として放送されるイベント(サービス2・3 などの同時放送)のID。無ければ空</summary>
+        internal static IEnumerable<ulong> SharedEventKeys(EpgEventInfo e)
+        {
+            return e.EventGroupInfo == null ? Enumerable.Empty<ulong>() :
+                e.EventGroupInfo.eventDataList.Select(d => ServiceKey(d.original_network_id, d.transport_stream_id, d.service_id) << 16 | d.event_id);
+        }
 
         // 指定の無い条件は、JSON に出さない(null の項目は出力されない)
-        static bool? TrueOrNull(bool value) { return value ? true : (bool?)null; }
+        internal static bool? TrueOrNull(bool value) { return value ? true : (bool?)null; }
         static string NullIfEmpty(string value) { return string.IsNullOrEmpty(value) ? null : value; }
         static List<string> NullIfEmpty(IEnumerable<string> values)
         {

@@ -249,6 +249,31 @@ namespace EdcbLogMcp
         }
     }
 
+    /// <summary>
+    /// サーバーの番組表の、番組のID。文字では「4-16625-101-1234」(ネットワーク-TS-サービス-イベント)と書く。
+    /// 1つの数値(64ビット)にまとめると、JSON を読む側で、下の桁が丸められることがあるため。
+    /// </summary>
+    public readonly record struct ProgramId(ushort Onid, ushort Tsid, ushort Sid, ushort Eid)
+    {
+        public ulong Key { get { return (ulong)Onid << 48 | (ulong)Tsid << 32 | (ulong)Sid << 16 | Eid; } }
+
+        public override string ToString() { return Onid + "-" + Tsid + "-" + Sid + "-" + Eid; }
+
+        public static bool TryParse(string text, out ProgramId id)
+        {
+            id = default;
+            string[] parts = (text ?? string.Empty).Trim().Split('-');
+            if (parts.Length != 4) { return false; }
+            var values = new ushort[4];
+            for (int i = 0; i < 4; i++)
+            {
+                if (!ushort.TryParse(parts[i], out values[i])) { return false; }
+            }
+            id = new ProgramId(values[0], values[1], values[2], values[3]);
+            return true;
+        }
+    }
+
     /// <summary>番組を特定する値(放送局ID・イベントID)</summary>
     public sealed class EventIds
     {

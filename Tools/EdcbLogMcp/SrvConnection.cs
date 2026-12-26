@@ -25,7 +25,7 @@ namespace EdcbLogMcp
             string xmlPath = Environment.GetEnvironmentVariable("EDCB_EPGTIMER_XML");
             if (string.IsNullOrWhiteSpace(xmlPath))
             {
-                throw new InvalidOperationException("予約には、環境変数 EDCB_EPGTIMER_XML(EpgTimer.exe.xml のパス)が必要です。");
+                throw new InvalidOperationException("EpgTimerSrv につなぐには、環境変数 EDCB_EPGTIMER_XML(EpgTimer.exe.xml のパス)が必要です。");
             }
 
             var cmd = new CtrlCmdUtil();
@@ -50,16 +50,55 @@ namespace EdcbLogMcp
             return cmd;
         }
 
-        /// <summary>サーバーの EpgTimerSrv.ini から、録画プリセットを読む(EpgTimer の RecPresetItem と同じ内容)</summary>
-        public static Dictionary<int, (string Name, RecSettingData Data)> LoadRecPresets(CtrlCmdUtil cmd)
+        /// <summary>サーバーのチャンネル一覧(ChSet5.txt)の1件。IsSearchTarget は、EpgTimer の番組検索で、最初から選ばれている放送局</summary>
+        public sealed record Channel(long ServiceKey, string Name, string Network, bool IsSearchTarget);
+
+        /// <summary>サーバーのチャンネル一覧を読む(EpgTimer の ChSet5 と同じ内容)</summary>
+        public static List<Channel> LoadChannels(CtrlCmdUtil cmd)
+        {
+            ErrCode err = cmd.SendFileCopy("ChSet5.txt", out byte[] bytes);
+            if (err != ErrCode.CMD_SUCCESS || bytes == null)
+            {
+                throw new InvalidOperationException("EpgTimerSrv から、チャンネル一覧(ChSet5.txt)を読めませんでした: " + err);
+            }
+            var list = new List<Channel>();
+            foreach (string line in Decode(bytes).Split('\n'))
+            {
+                string[] f = line.TrimEnd('\r').Split('\t');
+                if (line.StartsWith(';') || f.Length < 9) { continue; }
+                if (!ushort.TryParse(f[2], out ushort onid) || !ushort.TryParse(f[3], out ushort tsid) || !ushort.TryParse(f[4], out ushort sid)) { continue; }
+                list.Add(new Channel((long)onid << 32 | (long)tsid << 16 | sid, f[0], NetworkName(onid), f[8] != "0"));
+            }
+            return list;
+        }
+
+        /// <summary>放送の種類(EpgTimer の ChSet5 の IsDttv / IsBS / IsCS と同じ区別)</summary>
+        static string NetworkName(ushort onid)
+        {
+            return 0x7880 <= onid && onid <= 0x7FE8 ? "地デジ" : onid == 4 ? "BS" : onid == 6 || onid == 7 ? "CS" : "その他";
+        }
+
+        /// <summary>録画の開始マージンの、サーバーの既定値(秒)</summary>
+        public static int LoadStartMargin(CtrlCmdUtil cmd)
+        {
+            return LoadIni(cmd).TryGetValue("SET", out var set) && set.TryGetValue("StartMargin", out string text) && int.TryParse(text, out int value) ? value : 5;
+        }
+
+        static Dictionary<string, Dictionary<string, string>> LoadIni(CtrlCmdUtil cmd)
         {
             var files = new List<FileData>();
             ErrCode err = cmd.SendFileCopy2(new List<string> { "EpgTimerSrv.ini" }, ref files);
             if (err != ErrCode.CMD_SUCCESS || files.Count == 0 || files[0].Data == null)
             {
-                throw new InvalidOperationException("EpgTimerSrv から録画プリセット(EpgTimerSrv.ini)を読めませんでした: " + err);
+                throw new InvalidOperationException("EpgTimerSrv から、設定(EpgTimerSrv.ini)を読めませんでした: " + err);
             }
-            var ini = ParseIni(Decode(files[0].Data));
+            return ParseIni(Decode(files[0].Data));
+        }
+
+        /// <summary>サーバーの EpgTimerSrv.ini から、録画プリセットを読む(EpgTimer の RecPresetItem と同じ内容)</summary>
+        public static Dictionary<int, (string Name, RecSettingData Data)> LoadRecPresets(CtrlCmdUtil cmd)
+        {
+            var ini = LoadIni(cmd);
 
             string Get(string section, string key, string def)
             {
