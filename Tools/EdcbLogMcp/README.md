@@ -193,7 +193,7 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 |---|---|
 | `Program.cs` | 起動。MCP サーバーとツールの登録 |
 | `EdcbDb.cs` | SQL Server への接続(SELECT と、チェック済みにする固定の UPDATE)。接続先の決定 |
-| `Common.cs` | 録画ログの状態、ジャンル名、JSON の出力、番組を特定する値 |
+| `Common.cs` | 録画ログの状態、ジャンル名、JSON の出力、一覧の件数の決まり、番組を特定する値 |
 | `RecLogTools.cs` | 録画ログのツール(`rec_log_check` / `rec_log_search` / `rec_log_get`)と、録画ログの一覧の保持 |
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
 | `RecordedCheckTools.cs` | 録画済み判定とチェックのツール(`search_log_check_recorded` / `search_log_mark_checked`) |
@@ -201,6 +201,7 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | `ReserveListTools.cs` | 予約一覧と自動予約登録の一覧(`reserve_list` / `auto_add_list`) |
 | `ReserveChangeTools.cs` | 今ある予約の有効/無効と削除(`reserve_set_enabled` / `reserve_delete`) |
 | `ProgramTools.cs` | 番組表の検索と、見つけた番組の予約(`program_search` / `program_reserve`) |
+| `ProgramFilter.cs` | 一覧に共通の絞り込み(番組名、放送局、ジャンル、日時など)と、内訳(`breakdown`) |
 | `SrvConnection.cs` | EpgTimerSrv への接続と、チャンネル一覧・録画プリセットの読み込み |
 | `..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs` ほか | EpgTimerSrv との通信。`CtrlCmdDef.cs` `DefineEnum.cs` `CopyObj.cs` `EpgContentDataEx.cs` と共に、EpgTimer と**同じソース**を取り込む。足りない定義は `CtrlCmdDefStub.cs` |
 | `..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs` | 録画済み判定の本体。EpgTimer と**同じソース**を、ビルドに取り込む(`EdcbLogMcp.csproj` の `Compile Include` + `Link`) |
