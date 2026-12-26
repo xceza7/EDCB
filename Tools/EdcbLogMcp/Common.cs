@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.SqlClient;
+﻿using EpgTimer;
+using Microsoft.Data.SqlClient;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -94,6 +95,40 @@ namespace EdcbLogMcp
         };
         const int CsBase = 0x0E0100;
 
+        // 中分類(CS用のジャンルでは、ユーザー分類2)の名前。番号の順。15 は、どれも「その他」。EpgTimer の CommonManager.ContentKindList と同じ
+        static readonly Dictionary<int, string[]> SubNames = new Dictionary<int, string>
+        {
+            { 0x0, "定時・総合,天気,特集・ドキュメント,政治・国会,経済・市況,海外・国際,解説,討論・会談,報道特番,ローカル・地域,交通" },
+            { 0x1, "スポーツニュース,野球,サッカー,ゴルフ,その他の球技,相撲・格闘技,オリンピック・国際大会,マラソン・陸上・水泳,モータースポーツ,マリン・ウィンタースポーツ,競馬・公営競技" },
+            { 0x2, "芸能・ワイドショー,ファッション,暮らし・住まい,健康・医療,ショッピング・通販,グルメ・料理,イベント,番組紹介・お知らせ" },
+            { 0x3, "国内ドラマ,海外ドラマ,時代劇" },
+            { 0x4, "国内ロック・ポップス,海外ロック・ポップス,クラシック・オペラ,ジャズ・フュージョン,歌謡曲・演歌,ライブ・コンサート,ランキング・リクエスト,カラオケ・のど自慢,民謡・邦楽,童謡・キッズ,民族音楽・ワールドミュージック" },
+            { 0x5, "クイズ,ゲーム,トークバラエティ,お笑い・コメディ,音楽バラエティ,旅バラエティ,料理バラエティ" },
+            { 0x6, "洋画,邦画,アニメ" },
+            { 0x7, "国内アニメ,海外アニメ,特撮" },
+            { 0x8, "社会・時事,歴史・紀行,自然・動物・環境,宇宙・科学・医学,カルチャー・伝統文化,文学・文芸,スポーツ,ドキュメンタリー全般,インタビュー・討論" },
+            { 0x9, "現代劇・新劇,ミュージカル,ダンス・バレエ,落語・演芸,歌舞伎・古典" },
+            { 0xA, "旅・釣り・アウトドア,園芸・ペット・手芸,音楽・美術・工芸,囲碁・将棋,麻雀・パチンコ,車・オートバイ,コンピュータ・ＴＶゲーム,会話・語学,幼児・小学生,中学生・高校生,大学生・受験,生涯教育・資格,教育問題" },
+            { 0xB, "高齢者,障害者,社会福祉,ボランティア,手話,文字(字幕),音声解説" },
+            { CsBase, "テニス,バスケットボール,ラグビー,アメリカンフットボール,ボクシング,プロレス" },
+            { CsBase + 1, "アクション,SF／ファンタジー,コメディー,サスペンス／ミステリー,恋愛／ロマンス,ホラー／スリラー,ウエスタン,ドラマ／社会派ドラマ,アニメーション,ドキュメンタリー,アドベンチャー／冒険,ミュージカル／音楽映画,ホームドラマ" },
+            { CsBase + 2, "アクション,SF／ファンタジー,お笑い／コメディー,サスペンス／ミステリー,恋愛／ロマンス,ホラー／スリラー,青春／学園／アイドル,任侠／時代劇,アニメーション,ドキュメンタリー,アドベンチャー／冒険,ミュージカル／音楽映画,ホームドラマ" },
+            { CsBase + 3, "アダルト,海外放送" },
+        }.ToDictionary(p => p.Key, p => p.Value.Split(','));
+
+        /// <summary>検索条件のジャンルの名前。大分類の全体なら「ドラマ」、中分類まで指定していれば「ドラマ - 時代劇」</summary>
+        public static string FullName(EpgContentData data)
+        {
+            if (data.content_nibble_level_1 == 0xFF) { return "ジャンル情報なし"; }
+            if (data.IsAttributeInfo) { return "付属情報(0x" + data.Key.ToString("X8") + ")"; }
+            int level1 = data.IsUserNibble ? data.content_nibble_level_1 << 16 | data.content_nibble_level_2 << 8 | data.user_nibble_1 : data.content_nibble_level_1;
+            string name = ToNames(new[] { level1 })[0];
+            if (data.IsCategory) { return name; }
+            string sub = data.Nibble2 == 0x0F ? "その他" :
+                SubNames.TryGetValue(level1, out string[] names) && data.Nibble2 < names.Length ? names[data.Nibble2] : "不明(" + data.Nibble2 + ")";
+            return name + " - " + sub;
+        }
+
         /// <summary>
         /// DBの ContentInfo 列(4バイトずつ: 大分類, 中分類, ユーザー分類1, 2)から、大分類の一覧を取り出す。
         /// EpgTimerと同じく、4バイトの0だけなら「ジャンル無し」とし、「中断情報」などの付属情報(0x0E 0x00)は無視する。
@@ -103,6 +138,18 @@ namespace EdcbLogMcp
         {
             byte[] bytes = dbValue as byte[];
             if (bytes == null || bytes.Length < 4 || (bytes.Length == 4 && bytes.All(b => b == 0))) { return Array.Empty<int>(); }
+            return Level1(bytes);
+        }
+
+        /// <summary>サーバーの番組情報のジャンルから、大分類の一覧を取り出す(ジャンル無しなら空)</summary>
+        public static int[] Level1(IEnumerable<EpgContentData> list)
+        {
+            return list == null ? Array.Empty<int>() :
+                Level1(list.SelectMany(d => new[] { d.content_nibble_level_1, d.content_nibble_level_2, d.user_nibble_1, d.user_nibble_2 }).ToArray());
+        }
+
+        static int[] Level1(byte[] bytes)
+        {
             var list = new List<int>();
             for (int i = 0; i + 3 < bytes.Length; i += 4)
             {

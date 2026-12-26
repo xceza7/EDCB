@@ -24,11 +24,12 @@
   <ItemGroup>
     <!-- 録画済み判定の本体。EpgTimer と同じソースを共有する(EpgTimerの型に依存しない部分だけ) -->
     <Compile Include="..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs" Link="Shared\TitleMatcher.cs" />
-    <!-- 予約に使う、EpgTimerSrv との通信。これも EpgTimer と同じソース -->
+    <!-- 予約と自動予約登録に使う、EpgTimerSrv との通信。これも EpgTimer と同じソース -->
     <Compile Include="..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs" Link="Shared\CtrlCmd.cs" />
     <Compile Include="..\..\EpgTimer\EpgTimer\Common\CtrlCmdDef.cs" Link="Shared\CtrlCmdDef.cs" />
     <Compile Include="..\..\EpgTimer\EpgTimer\Common\DefineEnum.cs" Link="Shared\DefineEnum.cs" />
     <Compile Include="..\..\EpgTimer\EpgTimer\Common\CopyObj.cs" Link="Shared\CopyObj.cs" />
+    <Compile Include="..\..\EpgTimer\EpgTimer\CtrlCmdDefEx\EpgContentDataEx.cs" Link="Shared\EpgContentDataEx.cs" />
   </ItemGroup>
 
 </Project>

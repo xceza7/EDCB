@@ -8,10 +8,4 @@ namespace EpgTimer
     }
     public partial class EpgAutoAddData : AutoAddData { }
     public partial class ManualAutoAddData : AutoAddData { }
-
-    // EpgContentDataEx.cs の補正は、検索条件の読み込み用。このプログラムは検索条件を読まないので、何もしない
-    public partial class EpgContentData
-    {
-        public static void FixNibble(System.Collections.Generic.IEnumerable<EpgContentData> list) { }
-    }
 }

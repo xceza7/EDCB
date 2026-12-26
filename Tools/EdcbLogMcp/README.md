@@ -1,6 +1,6 @@
 # EdcbLogMcp
 
-EDCB の「録画ログ」「検索ログ」を、AI(Claude Code、Claude Desktop など)に**調べさせる**ための、追加のプログラムです。
+EDCB の「録画ログ」「検索ログ」と、予約一覧・自動予約登録を、AI(Claude Code、Claude Desktop など)に**調べさせる**ための、追加のプログラムです。
 
 - **書き込むのは、検索ログの「チェック済み」と、予約の追加だけです。** それ以外は読み取り専用で、予約の変更・削除など、ほかの EDCB の操作はできません。
 - **無くても困りません。** このプログラムが無くても、EDCB は今までどおり使えます。AI は、人間の操作の代わりではなく、上乗せです。
@@ -23,6 +23,9 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 - 「検索ログ『○○』で、録画済みの表示が無い番組のうち、本当は録画済みのものがないか、調べて」
 - 「検索ログの録画済みと予約済みは、チェック済みにして」(放送前の番組のうち、予約済み・録画完了・視聴済み・無効登録のものが対象。EpgTimer を開いている場合は、検索ログを読み直してください)
 - 「検索ログの『○○』の番組を予約して」(頼んだ番組だけを予約します。録画設定は、録画プリセット「デフォルト」。「無効で予約して」と頼むと、録画されない「無効」の予約にします。サーバーの番組表と番組名が違う番組、放送が終わった番組は、予約しません)
+- 「予約一覧を見せて」「録画できない予約はある?」
+- 「予約のうち、もう録画済みのものは?」(番組名に話数も副題も無い番組は、どの回か分からないので、別の回かもしれないものとして示します)
+- 「自動予約登録の一覧を見せて」「自動予約登録のうち、当たる番組が無いものは?」(見るだけです。予約と自動予約登録の変更・削除は、EpgTimer で行います)
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
 
@@ -138,7 +141,7 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 録画ログには、見た番組・録画した番組の履歴が入っています。AI に調べさせると、その一部が、**AI に渡ります**。AI が外部のサービスなら、そこへ送られます。使う前に、Claude Code や Claude Desktop などの、データの扱いを確認してください。スマホから使う場合(Remote Control)は、ツールの活動を含む会話の記録が、Anthropic のサーバーにも保存されると、公式に説明されています。Antigravity を使う場合は、Google に送られます。
 
-渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文(頼んだ時だけ)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
+渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文(頼んだ時だけ)と、予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
 
 ## うまく動かないとき
 
@@ -177,8 +180,9 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
 | `RecordedCheckTools.cs` | 録画済み判定とチェックのツール(`search_log_check_recorded` / `search_log_mark_checked`) |
 | `ReserveTools.cs` | 予約の追加(`search_log_reserve`) |
+| `ReserveListTools.cs` | 予約一覧と自動予約登録の一覧(`reserve_list` / `auto_add_list`) |
 | `SrvConnection.cs` | EpgTimerSrv への接続と、録画プリセットの読み込み |
-| `..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs` ほか | EpgTimerSrv との通信。`CtrlCmdDef.cs` `DefineEnum.cs` `CopyObj.cs` と共に、EpgTimer と**同じソース**を取り込む。足りない定義は `CtrlCmdDefStub.cs` |
+| `..\..\EpgTimer\EpgTimer\Common\CtrlCmd.cs` ほか | EpgTimerSrv との通信。`CtrlCmdDef.cs` `DefineEnum.cs` `CopyObj.cs` `EpgContentDataEx.cs` と共に、EpgTimer と**同じソース**を取り込む。足りない定義は `CtrlCmdDefStub.cs` |
 | `..\..\EpgTimer\EpgTimer\Common\TitleMatcher.cs` | 録画済み判定の本体。EpgTimer と**同じソース**を、ビルドに取り込む(`EdcbLogMcp.csproj` の `Compile Include` + `Link`) |
 
 net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け)、`Microsoft.Data.SqlClient` 6.1.8、`Microsoft.Extensions.Hosting` 10.0.16。
@@ -289,6 +293,36 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 
 接続先: `EpgTimer.exe.xml` と同じフォルダに `EpgTimerSrv.exe` があれば、この PC のサーバー。無ければ、`NWServerIP` / `NWServerPort`。
 
+### reserve_list
+
+EpgTimerSrv の予約一覧を、開始時刻の順に返す。
+
+| 引数 | 内容 |
+|---|---|
+| `checkRecorded` | 同じ番組が録画済み(録画完了・視聴済み)かを、録画ログと照合する(既定 `false`。`false` なら SQL Server は使わない) |
+| `includeSettings` | 録画設定も返す(既定 `false`) |
+| `limit` / `offset` | 1〜200(既定100) / 既定0 |
+
+返す値: `total`、`disabled`(無効の件数)、`recordedCount`、`reserves`(`id` `start` `durationMinutes` `title` `station` `enabled` `kind` `matchedKeyword` `warning` `recorded` `recSetting`)。
+
+- `kind` は、EpgTimer の予約方法と同じ(「キーワード予約」「プログラム自動予約」「個別予約(EPG)」「個別予約(プログラム)」)。`matchedKeyword` は、キーワード予約のコメントにあるキーワード。
+- 録画済みの照合は、`search_log_check_recorded` と同じ規則。ただし、予約そのものが録画ログに「予約済み」で載っているので、録画完了・視聴済みだけを対象にする。ジャンルと番組の説明は、サーバーの番組情報から取る。ジャンルが無ければ、ジャンルでは絞らない。
+- `recorded.episodeUnknown` は、予約の番組名に話数も副題も無く、番組の説明も同じではないもの(説明が40文字未満の場合を含む)。連続番組なら、別の回のことが多い。
+
+### auto_add_list
+
+EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード自動予約登録、`programRules` はプログラム自動予約登録。
+
+| 引数 | 内容 |
+|---|---|
+| `includeSettings` | 録画設定も返す(既定 `false`) |
+| `limit` / `offset` | `keywordRules` の件数。1〜200(既定50) / 既定0 |
+
+返す値: 検索条件(指定の無い項目は出さない。`services` は20件まで。全体の数は `serviceCount`)、`matchCount`(条件に合う、放送が終わっていない番組の数)、`reserves`(条件に合う番組の、今ある予約)。
+
+- `matchCount` と `reserves` は、EpgTimer の自動予約登録の一覧と同じく、条件をサーバーで検索して求める。そのため、条件に合えば、手動で入れた予約も含む。無効の登録は、有効とみなして検索する。
+- 検索に失敗した時は `searchFailed` が付き、`matchCount` と `reserves` は出ない。
+
 ### 検索ログの対象
 
 検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` `search_log_check_recorded` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。放送が終わった番組の検索結果は、既定では EpgTimer が残します。EpgTimer の検索ログの右クリックメニュー(検索ログ一覧、またはタブのタイトル)で、タブごとに「自動で削除」を有効にした時、または「削除…」を実行した時だけ、そのタブの、放送が終わって30日が過ぎたものが削除されるので、その場合、そのタブで読めるのは直近30日ほどです。
@@ -328,9 +362,9 @@ EpgTimer の「番組名を録画ログ検索」ボタンと同じ判定をし�
 - 判定の本体は、EpgTimer と同じ `TitleMatcher.cs`。EpgTimer(.NET Framework)と、このプログラム(.NET 10)で、実際の録画ログの番組名による、分解結果と判定結果が同じことを、確認してある。
 - EpgTimer の「番組名を録画ログ検索」も、TitleMatcher だけで判定する(録画ログの SQL 検索は使わない)。
 - 録画ログの一覧(状態・放送日時・番組名・ジャンル・番組の説明)は、最初に1回だけ読み、60秒間、保持する。
-- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。`FindSame` か `FindSameRerun` の条件を変えたら、`RecordedCheckTools.cs` の `JudgeAsync` も合わせる。**
+- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。`FindSame` か `FindSameRerun` の条件を変えたら、`RecordedCheckTools.cs` の `FindSame` も合わせる。**
 - `Common.cs` の `RecStatus` の値は、EpgTimer の `RecLogItem.RecodeStatuses` と同じ(DB にそのまま保存されている値)。
 
 ## 返す情報(個人の記録)
 
-返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、(求められた時だけ)説明文。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。
+返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、予約、自動予約登録の条件、(求められた時だけ)説明文と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。

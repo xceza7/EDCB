@@ -156,7 +156,7 @@ namespace EdcbLogMcp
         static readonly string[] RecModeNames = { "全サービス", "指定サービスのみ", "全サービス(デコード処理なし)", "指定サービスのみ(デコード処理なし)", "視聴" };
 
         /// <summary>録画設定の全項目</summary>
-        static object Settings(RecSettingData s)
+        internal static object Settings(RecSettingData s)
         {
             return new
             {
@@ -178,7 +178,7 @@ namespace EdcbLogMcp
             };
         }
 
-        static string Warning(ReserveData r)
+        internal static string Warning(ReserveData r)
         {
             if (!r.RecSetting.IsEnable) { return "この予約は「無効」なので、録画されません。"; }
             if (r.OverlapMode == 2) { return "チューナーが足りないため、録画できません。"; }

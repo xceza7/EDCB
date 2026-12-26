@@ -57,25 +57,36 @@ namespace EdcbLogMcp
                 TitleKey key = TitleMatcher.Parse(target.Title);
                 if (!key.IsComparable) { continue; }
                 if (index == null) { index = await _index.GetAsync(ct, reload: true).ConfigureAwait(false); }
-                // EpgTimer の TitleMatcher.FindSame と同じ条件(TitleIndex.cs)
-                RecEntry e = index.FirstOrDefault(x =>
-                    (x.Status & (int)Status.SearchLogTargets) != 0 &&
-                    Genre.IsMatch(target.Genre, x.Genre) &&
-                    TitleMatcher.IsSame(key, x.Key));
-                // 無ければ、TitleMatcher.FindSameRerun と同じ条件(TitleIndex.cs)
-                if (e == null && TitleMatcher.IsRerunOrSelection(key))
-                {
-                    e = index.FirstOrDefault(x =>
-                        (x.Status == (int)RecStatus.録画完了 || x.Status == (int)RecStatus.視聴済み) &&
-                        Genre.IsMatch(target.Genre, x.Genre) &&
-                        TitleMatcher.IsSameRerun(key, target.Description, x.Key, x.Description));
-                }
+                RecEntry e = FindSame(index, key, target.Genre, target.Description, (int)Status.SearchLogTargets);
                 if (e != null)
                 {
                     found[target.Id] = new Found { RecLogId = e.Id, Status = e.Status, Start = e.Start, Title = e.Title };
                 }
             }
             return found;
+        }
+
+        /// <summary>
+        /// 録画ログ(新しい順)から、同じ番組のうち、状態が statuses のどれかで、最も新しいものを探す。無ければ null。
+        /// genre が null なら、ジャンルでは絞らない。
+        /// </summary>
+        internal static RecEntry FindSame(List<RecEntry> index, TitleKey key, int[] genre, string description, int statuses)
+        {
+            if (!key.IsComparable) { return null; }
+            // EpgTimer の TitleMatcher.FindSame と同じ条件(TitleIndex.cs)
+            RecEntry e = index.FirstOrDefault(x =>
+                (x.Status & statuses) != 0 &&
+                (genre == null || Genre.IsMatch(genre, x.Genre)) &&
+                TitleMatcher.IsSame(key, x.Key));
+            // 無ければ、TitleMatcher.FindSameRerun と同じ条件(TitleIndex.cs)
+            if (e == null && TitleMatcher.IsRerunOrSelection(key))
+            {
+                e = index.FirstOrDefault(x =>
+                    (x.Status == (int)RecStatus.録画完了 || x.Status == (int)RecStatus.視聴済み) &&
+                    (genre == null || Genre.IsMatch(genre, x.Genre)) &&
+                    TitleMatcher.IsSameRerun(key, description, x.Key, x.Description));
+            }
+            return e;
         }
 
         const string DefaultMarkStatuses = "予約済み,録画完了,視聴済み,無効登録";
