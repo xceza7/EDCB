@@ -109,6 +109,15 @@ namespace EdcbLogMcp
             return LoadIni(cmd).TryGetValue("SET", out var set) && set.TryGetValue("StartMargin", out string text) && int.TryParse(text, out int value) ? value : 5;
         }
 
+        /// <summary>
+        /// サーバーの正規表現で、後読みを使えるか。使えるのは、VBScript ではなく SRELL を使うサーバーだけ。
+        /// サーバーは、どちらを使っているかを UseVBScriptRegExp で返す(返さないサーバーは、VBScript を使う古いもの)。
+        /// </summary>
+        public static bool SupportsLookbehind(CtrlCmdUtil cmd)
+        {
+            return LoadIni(cmd).TryGetValue("SET", out var set) && set.TryGetValue("UseVBScriptRegExp", out string text) && text == "0";
+        }
+
         static Dictionary<string, Dictionary<string, string>> LoadIni(CtrlCmdUtil cmd)
         {
             var files = new List<FileData>();
