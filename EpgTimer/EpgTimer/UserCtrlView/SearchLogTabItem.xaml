@@ -54,6 +54,7 @@
                                     <Label  DockPanel.Dock="Left" Width="65" Background="#EEEEEE" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">NOTワード</Label>
                                     <TextBox x:Name="textBox_Editor_NotKey" TextChanged="textBox_Editor_TextChanged" />
                                 </DockPanel>
+                                <TextBlock x:Name="textBlock_Editor_RegexWarning" Margin="66,2,1,0" Foreground="Red" TextWrapping="Wrap" />
                                 <StackPanel Margin="7,3,7,3"  Orientation="Horizontal">
                                     <StackPanel Width="170">
                                         <CheckBox x:Name="checkBox_Editor_regExpFlag" Margin="2" Click="checkBox_Editor_Click">正規表現モード</CheckBox>

@@ -36,6 +36,7 @@
                         <Button DockPanel.Dock="Right" Margin="6,0,0,0" Content="履歴クリア" Name="Button_clearNotKey" />
                         <ComboBox VerticalAlignment="Stretch" Name="comboBox_notKey" KeyUp="comboBox_notKey_KeyUp" IsEditable="True" IsTextSearchEnabled="False" TextBoxBase.TextChanged="ComboBox_TextChanged" />
                     </DockPanel>
+                    <TextBlock Name="textBlock_regExpWarning" Margin="80,0,0,4" Foreground="Red" TextWrapping="Wrap" />
                     <StackPanel KeyboardNavigation.TabNavigation="Once" Margin="15,0,0,4" Orientation="Horizontal" >
                         <CheckBox Content="正規表現モード" Margin="0,0,15,0" Name="checkBox_regExp" />
                         <CheckBox Content="あいまい検索モード" Margin="0,0,15,0" Name="checkBox_aimai" ToolTip="正規表現モードでは無効" IsEnabled="{Binding Path=IsChecked, ElementName=checkBox_regExp, Converter={StaticResource invert}}" />

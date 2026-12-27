@@ -21,10 +21,16 @@ namespace EpgTimer
 
         private PresetEditor<SearchPresetItem> preEdit = new PresetEditor<SearchPresetItem>();
         private ComboBox comboBox_preSet;
+        private RegexWarning regExpWarning;
 
         public SearchKeyView()
         {
             InitializeComponent();
+
+            regExpWarning = new RegexWarning(textBlock_regExpWarning, () =>
+                RegexChecker.CheckKeywords(comboBox_andKey.Text, comboBox_notKey.Text, checkBox_regExp.IsChecked == true));
+            checkBox_regExp.Checked += (sender, e) => regExpWarning.Update();
+            checkBox_regExp.Unchecked += (sender, e) => regExpWarning.Update();
 
             Settings.Instance.AndKeyList.ForEach(s => comboBox_andKey.Items.Add(s));
             Settings.Instance.NotKeyList.ForEach(s => comboBox_notKey.Items.Add(s));
@@ -129,6 +135,7 @@ namespace EpgTimer
             {
                 ((ComboBox)sender).Text = tb.Text;
             }
+            regExpWarning.Update();
         }
 
         public void AddSearchLog()

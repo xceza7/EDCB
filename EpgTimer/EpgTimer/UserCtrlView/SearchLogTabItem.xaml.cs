@@ -87,6 +87,13 @@ namespace EpgTimer.UserCtrlView
         {
             InitializeComponent();
             //
+            RegexWarning regexWarning1 = new RegexWarning(textBlock_Editor_RegexWarning, () =>
+                RegexChecker.CheckKeywords(textBox_Editor_AndKey.Text, textBox_Editor_NotKey.Text, checkBox_Editor_regExpFlag.IsChecked == true, "検索ワード", "NOTワード"));
+            textBox_Editor_AndKey.TextChanged += (sender, e) => regexWarning1.Update();
+            textBox_Editor_NotKey.TextChanged += (sender, e) => regexWarning1.Update();
+            checkBox_Editor_regExpFlag.Checked += (sender, e) => regexWarning1.Update();
+            checkBox_Editor_regExpFlag.Unchecked += (sender, e) => regexWarning1.Update();
+            //
             comboBox_Editor_Content.ItemsSource = CommonManager.ContentKindList;
             setServiceListView();
             comboBox_Editor_Filter_Genre.ItemsSource = CommonManager.ContentKindList;
