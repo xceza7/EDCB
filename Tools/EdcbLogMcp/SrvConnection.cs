@@ -110,10 +110,10 @@ namespace EdcbLogMcp
         }
 
         /// <summary>
-        /// サーバーの正規表現で、後読みを使えるか。使えるのは、VBScript ではなく SRELL を使うサーバーだけ。
+        /// サーバーの正規表現が、VBScript ではなく SRELL か(後読みなどは、SRELL でだけ使える)。
         /// サーバーは、どちらを使っているかを UseVBScriptRegExp で返す(返さないサーバーは、VBScript を使う古いもの)。
         /// </summary>
-        public static bool SupportsLookbehind(CtrlCmdUtil cmd)
+        public static bool UsesSrell(CtrlCmdUtil cmd)
         {
             return LoadIni(cmd).TryGetValue("SET", out var set) && set.TryGetValue("UseVBScriptRegExp", out string text) && text == "0";
         }

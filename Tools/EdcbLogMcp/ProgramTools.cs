@@ -66,9 +66,9 @@ namespace EdcbLogMcp
                 if (regexError != null) { return Out.Error(regexError); }
 
                 CtrlCmdUtil cmd = _srv.Create();
-                if (regex && (HasLookbehind(keyword) || HasLookbehind(notKeyword)) && !SrvConnection.SupportsLookbehind(cmd))
+                if (regex && (NeedsSrell(keyword) || NeedsSrell(notKeyword)) && !SrvConnection.UsesSrell(cmd))
                 {
-                    return Out.Error("今の EpgTimerSrv では、正規表現の後読み (?<= (?<! を使えません。先読み (?= (?! か、notKeyword を使ってください。");
+                    return Out.Error("今の EpgTimerSrv では、正規表現の後読み (?<= (?<! や、オプション (?i) などを使えません。先読み (?= (?! か、notKeyword を使ってください。");
                 }
                 List<SrvConnection.Channel> channels = Stations.Select(SrvConnection.LoadChannels(cmd), station, network);
                 Dictionary<long, string> stationNames = channels.GroupBy(c => c.ServiceKey).ToDictionary(g => g.Key, g => g.First().Name);
@@ -203,24 +203,18 @@ namespace EdcbLogMcp
             return string.Join(" | ", (keyword ?? string.Empty).Split('|', '｜').Select(s => s.Trim()).Where(s => s.Length > 0));
         }
 
-        /// <summary>正規表現に、後読みがあるか</summary>
-        static bool HasLookbehind(string pattern)
+        /// <summary>VBScript の正規表現では使えない書き方(後読み (?<= や、オプション (?i) など)があるか</summary>
+        static bool NeedsSrell(string pattern)
         {
-            return pattern != null && Regex.IsMatch(pattern, @"(?<!\\)\(\?<[=!]");
+            return pattern != null && Regex.IsMatch(pattern, @"(?<!\\)\(\?[^:=!]");
         }
 
         /// <summary>正規表現の誤りを探す(サーバーは、誤りや使えない書き方を、エラーにせず「0件」で返すため)。問題が無ければ null</summary>
         static string CheckRegex(string pattern)
         {
-            if (string.IsNullOrEmpty(pattern)) { return null; }
-            // サーバーは、番組の側だけを半角の英数字・記号と全角のカナにそろえて比べるので、逆の幅の文字は、決して当たらない
-            if (Regex.IsMatch(pattern, @"[\uFF01-\uFF9F\uFFE5\u2019\u201D]")) { return "正規表現では、英数字と記号は半角、カナは全角で書いてください(番組名は、その形にそろえてから比べられます)。"; }
-            // 下の Regex では通るが、サーバーでは使えない(か、意味が違う)書き方
-            if (Regex.IsMatch(pattern, @"(?<!\\)\(\?(?![:=!]|<[=!])")) { return "この正規表現の書き方は使えません(オプション (?i) や、名前付きグループ (?<name>) など)。大文字・小文字は、指定しなくても区別しません。"; }
-            Match escape = Regex.Match(pattern, @"(?<!\\)(?:\\\\)*(\\[AaCEeGgHhIiJjKkLlMmNOoPpQqRTUVXYyZz_])");
-            if (escape.Success) { return "この正規表現の書き方は使えません: " + escape.Groups[1].Value; }
-            try { _ = new Regex(pattern, RegexOptions.ECMAScript); }
-            catch (ArgumentException ex) { return "正規表現が正しくありません: " + ex.Message; }
+            string error = RegexChecker.Check(pattern);
+            if (error != null) { return "正規表現が正しくありません: " + error; }
+            if (RegexChecker.FindUnmatchable(pattern) != null) { return "正規表現では、英数字と記号は半角、カナは全角で書いてください(番組名は、その形にそろえてから比べられます)。"; }
             return null;
         }
     }
