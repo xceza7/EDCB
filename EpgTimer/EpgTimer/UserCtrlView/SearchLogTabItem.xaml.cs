@@ -63,6 +63,16 @@ namespace EpgTimer.UserCtrlView
         int _counter_ReserveInfoUpdated = 0;
         /// <summary>検索結果の状態を、予約の状態に合わせ済みか</summary>
         bool _isReserveInfoReflected = false;
+        /// <summary>
+        /// 録画が終わった知らせから、録画済みかを判定し直すまでの秒数。
+        /// 録画ログを更新するのは、同じ知らせを受けた、ネットワークモードではないEpgTimer(別のPCのこともある)で、
+        /// いつ終わるかは分からないので、間を空けて繰り返す
+        /// </summary>
+        static readonly int[] _rejudgeDelays = { 3, 10, 30 };
+        /// <summary>録画が終わったので、録画済みかを判定し直す必要がある</summary>
+        bool _isRecInfoUpdated = false;
+        /// <summary>判定のし直しを始めた回数。繰り返している間に、次の知らせが来たことを見分ける</summary>
+        int _rejudgeCount = 0;
         /// <summary>DBへの保存中に、もう一度保存するよう頼まれた(保存が終わったら、もう一度保存する)</summary>
         bool _isUpdateResultDBPending = false;
         /// <summary>隠した番組を選択から外している間は、1件外すごとに起きる選択の変更を処理しない</summary>
@@ -265,6 +275,59 @@ namespace EpgTimer.UserCtrlView
                     _bgw_UpdateReserveInfo.RunWorkerAsync();
                 }
             }
+        }
+
+        /// <summary>
+        /// 録画が終わった(録画結果が更新された)時に呼ぶ。表示していなければ、次に表示した時に判定し直す
+        /// </summary>
+        public void update_RecInfo()
+        {
+            _isRecInfoUpdated = true;
+            if (IsVisible)
+            {
+                rejudgeAfterRecording(false);
+            }
+        }
+
+        /// <summary>
+        /// 録画が終わった番組の、別の放送(再放送など)に「録画完了」などの状態が付くよう、録画済みかを判定し直す。
+        /// 予約は録画が終わると無くなるので、判定し直さないと、「(予)」の印が消えたまま、次の検索まで状態が付かない
+        /// </summary>
+        /// <param name="isNow0">最初の1回は、待たずに判定する</param>
+        async void rejudgeAfterRecording(bool isNow0)
+        {
+            int count1 = ++_rejudgeCount;
+            for (int i1 = 0; i1 < _rejudgeDelays.Length; i1++)
+            {
+                if (!isNow0 || 0 < i1)
+                {
+                    int previous1 = (i1 == 0) ? 0 : _rejudgeDelays[i1 - 1];
+                    await Task.Delay(TimeSpan.FromSeconds(_rejudgeDelays[i1] - previous1));
+                }
+                if (count1 != _rejudgeCount) { return; }    // 次の知らせで始めた側に任せる
+                if (!IsVisible) { return; }     // 次に表示した時に、判定し直す
+                await rejudgeRecorded();
+            }
+            if (count1 == _rejudgeCount)
+            {
+                _isRecInfoUpdated = false;
+            }
+        }
+
+        async Task rejudgeRecorded()
+        {
+            // 検索中は、検索結果が別のスレッドで入れ替えられている。検索の最後に判定するので、ここではしない
+            if (_bgw_UpdateSearchResults.IsBusy) { return; }
+            //
+            // 登録せずに検索した結果は、_searchLogResultItemsにだけある
+            List<SearchLogResultItem> items1 = _searchLogItems.SelectMany(x1 => x1.resultItems).Union(_searchLogResultItems)
+                .Where(x1 => !x1.confirmed && x1.recodeStatus == RecLogItem.RecodeStatuses.NONE).ToList();
+            await Task.Run(() => db_SearchLog.searchTitleByRecLog(items1, true));
+            //
+            if (_bgw_UpdateSearchResults.IsBusy) { return; }
+            if (items1.TrueForAll(x1 => x1.recodeStatus == RecLogItem.RecodeStatuses.NONE)) { return; }
+            reflectRecordedExcluded();
+            updateResultDB();
         }
 
         /// <summary>
@@ -1565,6 +1628,10 @@ namespace EpgTimer.UserCtrlView
                         {
                             // 保存されている状態は、予約の変更を取りこぼしていることがあるので、表示するときに合わせ直す
                             update_ReserveInfo();
+                        }
+                        if (_isRecInfoUpdated)
+                        {
+                            rejudgeAfterRecording(true);
                         }
                         isUpdateView_Doing = false;
                     }));

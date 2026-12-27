@@ -101,6 +101,14 @@ namespace EpgTimer
             }
         }
 
+        public void update_RecInfo()
+        {
+            foreach (var item1 in _searchLogTabs)
+            {
+                item1.update_RecInfo();
+            }
+        }
+
         public void Init(RecLogView recLogView0)
         {
             _recLogView = recLogView0;

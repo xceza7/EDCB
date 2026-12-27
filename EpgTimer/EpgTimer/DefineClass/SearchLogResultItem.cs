@@ -116,7 +116,7 @@ namespace EpgTimer.DefineClass
                 {
                     ReserveData original1 = null;
                     TitleKey key1 = TitleMatcher.Parse(resultItem1.tvProgramTitle);
-                    if (key1.IsRerun)
+                    if (key1.IsComparable)
                     {
                         if (reserves1 == null)
                         {
@@ -613,7 +613,7 @@ namespace EpgTimer.DefineClass
         TitleIndexEntry _similarRecorded = null;
 
         /// <summary>
-        /// この番組より前に放送される、同じ番組の予約。再放送（[再]）で、予約してある時だけ入る。無ければnull。
+        /// この番組より前に放送される、同じ番組の予約。この番組が、予約してある番組の再放送の時だけ入る。無ければnull。
         /// 予約は取り消しや失敗があるので、状態(recodeStatus)は変えず、DBにも保存しない（現在の予約から、そのつど付け直す）
         /// </summary>
         public ReserveData reservedOriginal

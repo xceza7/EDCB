@@ -25,6 +25,10 @@ namespace EpgTimer.Common
         public bool HasDecoration;
         /// <summary>番組名のあとに書かれた、その回の見出し「【…】」があった（Subtitleに含めてある）</summary>
         public bool HasHeadline;
+        /// <summary>話数が「第○回」と書かれていた（「第105回○○大会」のように、1つの大会の全ての放送に付くことがある）</summary>
+        public bool IsEpisodeTimes;
+        /// <summary>副題が「～」で区切られていた（「番組名～○○を巡る旅～」のように、毎回同じ飾り文句のことがある）</summary>
+        public bool IsSubtitleWave;
         /// <summary>再放送の印（[再]など）が付いていた</summary>
         public bool IsRerun;
         /// <summary>副題（Seriesと同じ正規化）。無ければ空文字</summary>
@@ -178,7 +182,15 @@ namespace EpgTimer.Common
                 if (!m1.Success) { continue; }
                 int? episode1 = parseNumber(m1.Groups[1].Value);
                 if (episode1 == null) { continue; }
-                if (key1.Episode == null) { key1.Episode = episode1; }
+                if (key1.Episode == null)
+                {
+                    key1.Episode = episode1;
+                    key1.IsEpisodeTimes = m1.Value.EndsWith("回", StringComparison.Ordinal);
+                }
+                else if (key1.Episode == episode1)
+                {
+                    key1.IsEpisodeTimes = false;    // 「#3」などでも書いてあるので、番組の話数
+                }
                 if (key1.Episode == episode1)
                 {
                     s1 = s1.Remove(m1.Index, m1.Length).Insert(m1.Index, " ");
@@ -201,6 +213,7 @@ namespace EpgTimer.Common
             {
                 series1 = s1.Substring(0, delimiterIndex1);
                 subtitle1 = s1.Substring(delimiterIndex1 + 1);
+                key1.IsSubtitleWave = (s1[delimiterIndex1] == '〜' || s1[delimiterIndex1] == '~');
             }
 
             // シリーズ名を空白で区切った語。単独の「選」（「番組名 選 題名」）は作品名ではなく飾りなので、
@@ -276,13 +289,27 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 再放送の印が付いた番組(rerun0)が、予約してある番組(reserved0)の再放送か。
+        /// 番組(rerun0)が、それより前の放送で予約してある番組(reserved0)の再放送か。
         /// まだ録画できていないので、IsSameより厳しく、どちらから見ても同じ番組の時だけtrue
-        /// （再放送の側に話数や副題が無く、どの回か分からないものを除く）
+        /// （再放送の側に話数や副題が無く、どの回か分からないものを除く）。
+        /// 再放送の印（[再]）を付けない放送局もあるので、印が無くても、回まで同じと分かるものは再放送とみなす
         /// </summary>
         public static bool IsRerunOf(TitleKey rerun0, TitleKey reserved0)
         {
-            return rerun0.IsRerun && IsSame(rerun0, reserved0) && IsSame(reserved0, rerun0);
+            return IsSame(rerun0, reserved0) && IsSame(reserved0, rerun0)
+                && (rerun0.IsRerun || isSameEpisodeWithoutMark(rerun0, reserved0));
+        }
+
+        /// <summary>
+        /// 再放送の印が無くても、同じ回の放送と分かるか（どちらから見てもIsSameのものどうしで使う）。
+        /// シリーズ名が完全に同じで、副題か話数も同じ時だけtrue（特集の名前だけが同じ、別の映画を除く）。
+        /// 別の内容の放送にも同じものが付く、「～」で区切った副題と、「第○回」の話数は、根拠にしない
+        /// </summary>
+        static bool isSameEpisodeWithoutMark(TitleKey a0, TitleKey b0)
+        {
+            if (a0.Series != b0.Series) { return false; }
+            if (0 < a0.Subtitle.Length && a0.Subtitle == b0.Subtitle && !a0.IsSubtitleWave && !b0.IsSubtitleWave) { return true; }
+            return a0.Episode != null && a0.Episode == b0.Episode && !a0.IsEpisodeTimes && !b0.IsEpisodeTimes;
         }
 
         /// <summary>

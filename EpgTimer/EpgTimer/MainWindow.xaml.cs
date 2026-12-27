@@ -1484,6 +1484,7 @@ namespace EpgTimer
                         InfoSearchWindow.UpdatesInfo();
                         RecInfoDescWindow.UpdatesInfo();
                         recLogView.update((UpdateNotifyItem)status.notifyID);
+                        searchLogView.update_RecInfo();
                         StatusManager.StatusNotifyAppend("録画済みデータ更新 < ");
                     }
                     break;
