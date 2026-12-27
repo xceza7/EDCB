@@ -1112,7 +1112,13 @@ bool CEpgDBManager::FindKeyword(const vector<pair<wstring, RegExpContainer>>& ke
 		if( keyList[i].second.regExpFlag ){
 			//STL正規表現
 			EpgDBRegex::wsmatch m;
-			if( EpgDBRegex::regex_search(word, m, keyList[i].second.stdRegex) ){
+			bool found = false;
+			try{
+				found = EpgDBRegex::regex_search(word, m, keyList[i].second.stdRegex);
+			}catch( EpgDBRegex::regex_error& ){
+				//照合が複雑すぎて打ち切られた。不一致とみなす
+			}
+			if( found ){
 				if( andFlag == false ){
 					//見つかったので終了
 					return true;
@@ -1191,6 +1197,76 @@ bool CEpgDBManager::FindLikeKeyword(const wstring& key, size_t keyPos, const wst
 	return false;
 }
 
+#ifndef EPGDB_VBSCRIPT_REGEXP
+namespace
+{
+//VBScriptの正規表現で使えた緩い書き方を、厳格な文法でも同じ意味で通る形に直す
+//厳格な文法では"[]"と"[^]"が文字クラスとして完結するため、エラーにならず意味だけが変わる場合もある
+//例: "\[終]" -> "\[終\]"、"\#1" -> "#1"、"[]]" -> "[\]]"、"a{" -> "a\{"
+wstring EscapeLooseRegex(const wstring& pattern)
+{
+	wstring ret;
+	bool inClass = false;
+	for( size_t i = 0; i < pattern.size(); i++ ){
+		WCHAR c = pattern[i];
+		if( c == L'\\' && i + 1 < pattern.size() ){
+			c = pattern[++i];
+			//記号などへの不要なエスケープは外す
+			if( (L'0' <= c && c <= L'9') || (L'A' <= c && c <= L'Z') || (L'a' <= c && c <= L'z') ||
+			    wcschr(L"^$\\.*+?()[]{}|/", c) || (inClass && c == L'-') ){
+				ret += L'\\';
+			}
+			ret += c;
+			if( inClass && wcschr(L"dDsSwW", c) && pattern.compare(i + 1, 1, L"-") == 0 ){
+				//範囲にならない'-'
+				ret += L"\\-";
+				i++;
+			}
+		}else if( inClass ){
+			inClass = c != L']';
+			ret += c;
+		}else if( c == L'[' ){
+			inClass = true;
+			ret += c;
+			if( pattern.compare(i + 1, 1, L"^") == 0 ){
+				ret += L'^';
+				i++;
+			}
+			if( pattern.compare(i + 1, 1, L"]") == 0 ){
+				//先頭の']'は文字とみなす
+				ret += L"\\]";
+				i++;
+			}
+		}else if( c == L'{' ){
+			size_t n = pattern.find_first_not_of(L"0123456789", i + 1);
+			if( n != wstring::npos && n != i + 1 && pattern[n] == L',' ){
+				n = pattern.find_first_not_of(L"0123456789", n + 1);
+			}
+			if( n != wstring::npos && n != i + 1 && pattern[n] == L'}' ){
+				//量指定子
+				ret.append(pattern, i, n + 1 - i);
+				i = n;
+			}else{
+				ret += L"\\{";
+			}
+		}else{
+			if( c == L']' || c == L'}' ){
+				ret += L'\\';
+			}
+			ret += c;
+		}
+	}
+	return ret;
+}
+}
+
+void CEpgDBManager::AssignRegex(EpgDBRegex::wregex& re, const wstring& pattern, bool caseFlag)
+{
+	re.assign(EscapeLooseRegex(pattern), caseFlag ? EpgDBRegex::regex_constants::ECMAScript :
+	                                                EpgDBRegex::regex_constants::ECMAScript | EpgDBRegex::regex_constants::icase);
+}
+#endif
+
 void CEpgDBManager::AddKeyword(vector<pair<wstring, RegExpContainer>>& keyList, wstring key, bool caseFlag, bool regExp, bool titleOnly)
 {
 	keyList.emplace_back();
@@ -1231,8 +1307,7 @@ void CEpgDBManager::AddKeyword(vector<pair<wstring, RegExpContainer>>& keyList, 
 		{
 #ifndef EPGDB_VBSCRIPT_REGEXP
 			try{
-				re.stdRegex.assign(key.c_str() + 7,
-					caseFlag ? EpgDBRegex::regex_constants::ECMAScript : EpgDBRegex::regex_constants::ECMAScript | EpgDBRegex::regex_constants::icase);
+				AssignRegex(re.stdRegex, key.substr(7), caseFlag);
 				keyList.back().first.swap(key);
 				re.regExpFlag = true;
 				return;

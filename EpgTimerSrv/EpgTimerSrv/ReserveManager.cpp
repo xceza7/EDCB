@@ -2011,7 +2011,7 @@ bool CReserveManager::IsFindRecEventInfo(const EPGDB_EVENT_INFO& info, WORD chkD
 				{
 #ifndef EPGDB_VBSCRIPT_REGEXP
 					try{
-						re.stdRegex.assign(this->setting.recInfo2RegExp);
+						CEpgDBManager::AssignRegex(re.stdRegex, this->setting.recInfo2RegExp, true);
 						infoEventName = EpgDBRegex::regex_replace(infoEventName, re.stdRegex, wstring());
 						re.regExpFlag = true;
 					}catch( EpgDBRegex::regex_error& ){

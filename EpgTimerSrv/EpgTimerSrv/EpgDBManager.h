@@ -1,10 +1,10 @@
 ﻿#pragma once
 
 //正規表現エンジンを常にstd::wregexにする場合はこのマクロを定義する
-//#define EPGDB_STD_WREGEX
+#define EPGDB_STD_WREGEX
 
 //std::wregexをSRELLのwregexで置き換える場合はこのマクロを定義する
-//#define EPGDB_REPLACE_WREGEX_WITH_SRELL
+#define EPGDB_REPLACE_WREGEX_WITH_SRELL
 
 //正規表現エンジンを常にCOMのRegExpオブジェクトにする場合はこのマクロを定義する
 //#define EPGDB_VBSCRIPT_REGEXP
@@ -137,6 +137,11 @@ public:
 		RegExpContainer() : regExpFlag(false) {}
 #endif
 	};
+
+#ifndef EPGDB_VBSCRIPT_REGEXP
+	//正規表現を構築する。誤りがあればEpgDBRegex::regex_errorを投げる
+	static void AssignRegex(EpgDBRegex::wregex& re, const wstring& pattern, bool caseFlag);
+#endif
 
 private:
 	struct SEARCH_CONTEXT {
