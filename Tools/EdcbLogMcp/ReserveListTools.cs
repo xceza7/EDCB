@@ -403,17 +403,3 @@ namespace EdcbLogMcp
         }
     }
 }
-
-namespace EpgTimer.Common
-{
-    // 番組の説明の比べ方(空白の扱い、最低の長さ)を、再放送の判定(IsSameRerun)と同じにするため、TitleMatcher の一部として書く
-    public static partial class TitleMatcher
-    {
-        /// <summary>番組の説明が同じか(短すぎる説明では、同じとみなさない)</summary>
-        public static bool IsSameDescription(string a, string b)
-        {
-            string text = normalizeDescription(a);
-            return MinDescriptionLength <= text.Length && text == normalizeDescription(b);
-        }
-    }
-}

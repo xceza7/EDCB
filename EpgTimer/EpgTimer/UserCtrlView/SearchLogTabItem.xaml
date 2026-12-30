@@ -591,7 +591,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="36">
+                            <GridViewColumn Width="42">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Content="状態" HorizontalContentAlignment="Center"  Tag="status"/>
                                 </GridViewColumn.Header>

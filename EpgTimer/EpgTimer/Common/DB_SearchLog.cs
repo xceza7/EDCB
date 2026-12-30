@@ -192,7 +192,7 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// 「録画済みの可能性あり」の印だけを付け直す(メモリ上のみ。状態は変えない)。
+        /// 「録画済みの可能性あり」の印と、予約済みの番組の録画済みの印だけを付け直す(メモリ上のみ。状態は変えない)。
         /// 印はDBに保存しないので、検索結果をDBから読み直した時に使う
         /// </summary>
         public void markSimilarRecorded(ICollection<SearchLogResultItem> searchLogResults0)
@@ -217,12 +217,16 @@ namespace EpgTimer.Common
                         foreach (var item1 in searchLogResults0)
                         {
                             if (item1.confirmed) { continue; }
-                            if (item1.recodeStatus != RecLogItem.RecodeStatuses.NONE) { continue; }
+                            // 予約済みのものは、状態は変えず、録画済みの印だけを付ける
+                            bool isReserved1 = (item1.recodeStatus == RecLogItem.RecodeStatuses.予約済み
+                                || item1.recodeStatus == RecLogItem.RecodeStatuses.無効登録);
+                            if (item1.recodeStatus != RecLogItem.RecodeStatuses.NONE && !isReserved1) { continue; }
                             //
                             item1.similarRecorded = null;
+                            item1.recordedOriginal = null;
                             TitleKey key1 = TitleMatcher.Parse(item1.tvProgramTitle);
                             if (!key1.IsComparable) { continue; }
-                            if (isMarkOnly0 && !key1.IsRerun) { continue; }
+                            if (isMarkOnly0 && !isReserved1 && !key1.IsRerun) { continue; }
                             if (titleIndex1 == null)
                             {
                                 titleIndex1 = _db_RecLog.loadTitleIndex(cmd1);
@@ -233,8 +237,12 @@ namespace EpgTimer.Common
                                 }
                             }
                             string description1 = item1.epgEventInfoR.ShortInfo == null ? null : item1.epgEventInfoR.ShortInfo.text_char;
-                            TitleIndexEntry entry1 = TitleMatcher.FindSame(key1, item1.epgEventInfoR.ContentInfo, titleIndex1)
-                                ?? TitleMatcher.FindSameRerun(key1, description1, item1.epgEventInfoR.ContentInfo, titleIndex1);
+                            if (isReserved1)
+                            {
+                                item1.recordedOriginal = TitleMatcher.FindRecorded(key1, description1, item1.epgEventInfoR.ContentInfo, titleIndex1);
+                                continue;
+                            }
+                            TitleIndexEntry entry1 = TitleMatcher.FindJudged(key1, description1, item1.epgEventInfoR.ContentInfo, titleIndex1);
                             if (entry1 == null)
                             {
                                 item1.similarRecorded = TitleMatcher.FindSimilarRerun(key1, item1.epgEventInfoR.ContentInfo, titleIndex1);
@@ -243,6 +251,8 @@ namespace EpgTimer.Common
                                 && !(item1.isReservedRerun && entry1.Status == RecLogItem.RecodeStatuses.予約済み))    // 予約済みの再放送として扱っている
                             {
                                 item1.recodeStatus = entry1.Status;
+                                // このあと予約された時に、録画済みと分かるようにしておく
+                                item1.recordedOriginal = TitleMatcher.FindRecorded(key1, description1, item1.epgEventInfoR.ContentInfo, titleIndex1);
                             }
                         }
                     }

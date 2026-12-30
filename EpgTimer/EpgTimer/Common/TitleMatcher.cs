@@ -343,8 +343,33 @@ namespace EpgTimer.Common
             if (!IsRerunOrSelection(query0) || !query0.IsComparable || !recorded0.IsComparable) { return false; }
             if (trimDecoration(query0.SeriesTokens[0]) != trimDecoration(recorded0.SeriesTokens[0])) { return false; }
             if (getRestSimilarity(query0, recorded0) < MinRerunSimilarity) { return false; }
-            string description1 = normalizeDescription(queryDescription0);
-            return MinDescriptionLength <= description1.Length && description1 == normalizeDescription(recordedDescription0);
+            return IsSameDescription(queryDescription0, recordedDescription0);
+        }
+
+        /// <summary>
+        /// 番組の説明が同じか（短すぎる説明では、同じとみなさない）
+        /// </summary>
+        public static bool IsSameDescription(string a0, string b0)
+        {
+            string a1 = normalizeDescription(a0);
+            return MinDescriptionLength <= a1.Length && a1 == normalizeDescription(b0);
+        }
+
+        /// <summary>
+        /// 検索したい番組(query0)が、録画済みの番組(recorded0)と、回まで同じと分かるか。
+        /// IsSameのうち、番組名だけの一致（連続番組の、どの回か分からないもの）を除く。
+        /// 別の内容の放送にも同じものが付く、「～」で区切った副題と、「第○回」の話数は、根拠にしない
+        /// </summary>
+        public static bool IsSameEpisode(TitleKey query0, string queryDescription0, TitleKey recorded0, string recordedDescription0)
+        {
+            if (!IsSame(query0, recorded0)) { return false; }
+            if (query0.Part != null && query0.Part == recorded0.Part) { return true; }
+            if (query0.Episode != null && query0.Episode == recorded0.Episode && !query0.IsEpisodeTimes && !recorded0.IsEpisodeTimes) { return true; }
+            // 【…】は特集の名前のことがあるので、シリーズ名も同じ時だけ根拠にする
+            if (0 < query0.Subtitle.Length && !query0.IsSubtitleWave && !recorded0.IsSubtitleWave
+                && (!query0.HasHeadline || query0.Series == recorded0.Series)) { return true; }
+            if (!recorded0.IsSubtitleWave && !recorded0.HasHeadline && isSubtitleWrittenWithoutDelimiter(query0, recorded0)) { return true; }
+            return IsSameDescription(queryDescription0, recordedDescription0);
         }
 
         /// <summary>

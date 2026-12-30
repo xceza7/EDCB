@@ -62,6 +62,41 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
+        /// 録画ログの一覧(新しい順)から、検索結果の状態の根拠にする番組を探す。見つからなければnull。
+        /// 同じ番組のうち最も新しいものを採るが、それが「不明」などでも、同じ回をそれより前に録画していれば、録画した方を採る
+        /// （録画した後の再放送を録画しなかった時に、録画済みと分からなくなるため）。
+        /// これから放送される番組の「不明」「録画異常」は、利用者が手動で付けたもの（録画済みと間違われた番組を
+        /// 表示に戻す時など）なので、そのまま採る
+        /// </summary>
+        public static TitleIndexEntry FindJudged(TitleKey query0, string queryDescription0, EpgContentInfo queryGenre0, List<TitleIndexEntry> index0)
+        {
+            TitleIndexEntry same1 = FindSame(query0, queryGenre0, index0);
+            if (same1 != null)
+            {
+                if (same1.Status == RecLogItem.RecodeStatuses.録画完了 || same1.Status == RecLogItem.RecodeStatuses.視聴済み) { return same1; }
+                if ((same1.Status == RecLogItem.RecodeStatuses.不明 || same1.Status == RecLogItem.RecodeStatuses.録画異常)
+                    && DateTime.Now < same1.StartTime) { return same1; }
+            }
+            return FindRecorded(query0, queryDescription0, queryGenre0, index0) ?? same1;
+        }
+
+        /// <summary>
+        /// 録画ログの一覧(新しい順)から、録画済み(録画完了・視聴済み)で、回まで同じと分かる番組のうち、
+        /// 最も新しいものを探す。見つからなければnull
+        /// </summary>
+        public static TitleIndexEntry FindRecorded(TitleKey query0, string queryDescription0, EpgContentInfo queryGenre0, List<TitleIndexEntry> index0)
+        {
+            if (!query0.IsComparable) { return null; }
+            foreach (TitleIndexEntry entry1 in index0)
+            {
+                if (entry1.Status != RecLogItem.RecodeStatuses.録画完了 && entry1.Status != RecLogItem.RecodeStatuses.視聴済み) { continue; }
+                if (queryGenre0 != null && !DB_RecLog.isGenreMatch(queryGenre0, entry1.Genre)) { continue; }
+                if (IsSameEpisode(query0, queryDescription0, entry1.Key, entry1.Description)) { return entry1; }
+            }
+            return FindSameRerun(query0, queryDescription0, queryGenre0, index0);
+        }
+
+        /// <summary>
         /// 再放送の印が付いた番組について、録画ログの一覧(新しい順)から、番組名が似ている録画済みの番組のうち、
         /// 最も似ているものを探す。見つからなければnull。
         /// 似ているだけなので、状態の判定には使わず、「録画済みの可能性あり」の印を付けるために使う

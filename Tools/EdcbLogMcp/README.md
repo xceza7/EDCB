@@ -252,7 +252,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 | `genre` | ジャンルの大分類の番号の配列(0=ニュース・報道 … 15=その他)。省略すると、ジャンルでは絞らない |
 | `maxCandidates` | `matches` と `similarButDifferent` の最大件数(1〜50、既定5) |
 
-返す値: `query`(番組名と、TitleMatcher が分解した `key`)、`judgedRecorded`、`judgedAs`(最も新しい一致)、`matchCount`、`matches`(一致。新しい順)、`similarButDifferent`(番組名が近いのに、別の回とされたもの。誤判定の点検用)、`cancelledMatchesIgnored`(一致したが、放送中止なので無視した件数)、`sameSeriesRejectedByGenre`、`scope`。シリーズ名が残らない番組名は、`{"comparable": false, "message": …}`。
+返す値: `query`(番組名と、TitleMatcher が分解した `key`)、`judgedRecorded`、`judgedAs`(判定の根拠にした記録。最も新しい一致だが、それが「不明」などでも、同じ回を録画していれば、録画した記録)、`matchCount`、`matches`(一致。新しい順)、`similarButDifferent`(番組名が近いのに、別の回とされたもの。誤判定の点検用)、`cancelledMatchesIgnored`(一致したが、放送中止なので無視した件数)、`sameSeriesRejectedByGenre`、`scope`。シリーズ名が残らない番組名は、`{"comparable": false, "message": …}`。
 
 ### rec_log_search
 
@@ -490,7 +490,7 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 - 判定の本体は、EpgTimer と同じ `TitleMatcher.cs`。EpgTimer(.NET Framework)と、このプログラム(.NET 10)で、実際の録画ログの番組名による、分解結果と判定結果が同じことを、確認してある。
 - EpgTimer の「番組名を録画ログ検索」も、TitleMatcher だけで判定する(録画ログの SQL 検索は使わない)。
 - 録画ログの一覧(状態・放送日時・番組名・ジャンル・番組の説明)は、最初に1回だけ読み、60秒間、保持する。
-- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)は、EpgTimer の `TitleIndex.cs` の `FindSame` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。`FindSame` か `FindSameRerun` の条件を変えたら、`RecordedCheckTools.cs` の `FindSame` も合わせる。**
+- 照合の条件(放送中止の記録を飛ばす、ジャンルの一致)と、同じ番組の記録がいくつもある時の選び方は、EpgTimer の `TitleIndex.cs` の `FindJudged` と同じ。**`FindSame` の条件を変えたら、`RecLogTools.cs` の `RecLogCheck` も合わせる。`FindJudged` `FindSame` `FindRecorded` `FindSameRerun` のどれかの条件を変えたら、`RecordedCheckTools.cs` の `FindSame` も合わせる。**
 - `Common.cs` の `RecStatus` の値は、EpgTimer の `RecLogItem.RecodeStatuses` と同じ(DB にそのまま保存されている値)。
 
 ## 返す情報(個人の記録)

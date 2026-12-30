@@ -125,7 +125,7 @@ namespace EdcbLogMcp
                 var matches = new List<object>();
                 var similar = new List<object>();
                 int matchCount = 0, cancelledMatchCount = 0, genreRejectedSameSeries = 0;
-                RecEntry first = null;
+                RecEntry first = RecordedCheckTools.FindSame(index, query, queryGenre, null, (int)Status.SearchLogTargets);
                 foreach (RecEntry e in index)
                 {
                     bool isSame = TitleMatcher.IsSame(query, e.Key);
@@ -144,7 +144,6 @@ namespace EdcbLogMcp
                     if (isSame)
                     {
                         matchCount++;
-                        if (first == null) { first = e; }
                         if (matches.Count < maxCandidates) { matches.Add(Brief(e)); }
                     }
                     else if (similar.Count < maxCandidates && IsNearSeries(query, e.Key))

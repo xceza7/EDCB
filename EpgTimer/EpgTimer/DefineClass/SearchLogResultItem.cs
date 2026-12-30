@@ -64,7 +64,7 @@ namespace EpgTimer.DefineClass
 
         /// <summary>
         /// 検索結果の状態を、現在の予約に合わせる。
-        /// 予約があれば「予約済み」(無効の予約は「無効登録」)にし、予約が無くなっていれば「なし」に戻す。
+        /// 予約があれば「予約済み」(無効の予約は「無効登録」)にし、予約が無くなっていれば「なし」(録画済みの番組は、その状態)に戻す。
         /// 「録画完了」などの状態は、変えない。
         /// 予約済みの番組の再放送の印も、現在の予約に合わせる。
         /// </summary>
@@ -95,7 +95,9 @@ namespace EpgTimer.DefineClass
                         {
                             case RecLogItem.RecodeStatuses.予約済み:
                             case RecLogItem.RecodeStatuses.無効登録:
-                                resultItem1.recodeStatus = RecLogItem.RecodeStatuses.NONE;  // 予約が削除された
+                                // 予約が削除された。録画済みの番組なら、録画済みの状態に戻す
+                                resultItem1.recodeStatus = (resultItem1.recordedOriginal == null)
+                                    ? RecLogItem.RecodeStatuses.NONE : resultItem1.recordedOriginal.Status;
                                 break;
                         }
                     }
@@ -481,7 +483,7 @@ namespace EpgTimer.DefineClass
                     }
                     break;
                 case RecLogItem.RecodeStatuses.予約済み:
-                    status = "予";
+                    status = (recordedOriginal == null) ? "予" : "予録";
                     break;
                 case RecLogItem.RecodeStatuses.録画完了:
                     status = "録";
@@ -515,6 +517,9 @@ namespace EpgTimer.DefineClass
                     break;
                 case RecLogItem.RecodeStatuses.NONE:
                     statusColor = (reservedOriginal == null && similarRecorded != null) ? Brushes.Firebrick : Brushes.Navy;
+                    break;
+                case RecLogItem.RecodeStatuses.予約済み:
+                    statusColor = (recordedOriginal != null) ? Brushes.Firebrick : Brushes.Navy;
                     break;
                 default:
                     statusColor = Brushes.Navy;
@@ -613,6 +618,25 @@ namespace EpgTimer.DefineClass
         TitleIndexEntry _similarRecorded = null;
 
         /// <summary>
+        /// 録画済みの、同じ回の番組。無ければnull。この番組自体が予約済みでも入る（録画済みの番組を、もう一度録画しようと
+        /// していることが分かるようにするため）。予約済みの間は、「録画済みは除く」でも隠さない。DBには保存しない
+        /// </summary>
+        public TitleIndexEntry recordedOriginal
+        {
+            get { return this._recordedOriginal; }
+            set
+            {
+                if (this._recordedOriginal != value)
+                {
+                    this._recordedOriginal = value;
+                    setStatusProperty(recodeStatus);
+                    NotifyPropertyChanged("statusToolTip");
+                }
+            }
+        }
+        TitleIndexEntry _recordedOriginal = null;
+
+        /// <summary>
         /// この番組より前に放送される、同じ番組の予約。この番組が、予約してある番組の再放送の時だけ入る。無ければnull。
         /// 予約は取り消しや失敗があるので、状態(recodeStatus)は変えず、DBにも保存しない（現在の予約から、そのつど付け直す）
         /// </summary>
@@ -651,6 +675,12 @@ namespace EpgTimer.DefineClass
                 {
                     return "予約済みの番組の再放送\n"
                         + reservedOriginal.StartTime.ToString("yyyy/MM/dd(ddd) HH:mm") + "　" + reservedOriginal.Title;
+                }
+                if (recordedOriginal != null
+                    && (recodeStatus == RecLogItem.RecodeStatuses.予約済み || recodeStatus == RecLogItem.RecodeStatuses.無効登録))
+                {
+                    return "録画済みの番組の予約\n"
+                        + recordedOriginal.StartTime.ToString("yyyy/MM/dd(ddd) HH:mm") + "　" + recordedOriginal.Title;
                 }
                 if (similarRecorded == null || recodeStatus != RecLogItem.RecodeStatuses.NONE) { return null; }
                 return "録画済みの可能性あり（番組名が似ている録画）\n"

@@ -70,7 +70,7 @@ namespace EdcbLogMcp
         }
 
         /// <summary>
-        /// 録画ログ(新しい順)から、同じ番組のうち、状態が statuses のどれかで、最も新しいものを探す。無ければ null。
+        /// 録画ログ(新しい順)から、同じ番組のうち、状態が statuses のどれかで、最も新しいもの(録画済みの同じ回があれば、それを優先)を探す。無ければ null。
         /// genre が null なら、ジャンルでは絞らない。
         /// </summary>
         internal static RecEntry FindSame(List<RecEntry> index, TitleKey key, int[] genre, string description, int statuses)
@@ -81,16 +81,30 @@ namespace EdcbLogMcp
                 (x.Status & statuses) != 0 &&
                 (genre == null || Genre.IsMatch(genre, x.Genre)) &&
                 TitleMatcher.IsSame(key, x.Key));
+            if (e != null)
+            {
+                // TitleMatcher.FindJudged と同じ条件(TitleIndex.cs)。最も新しいものが「不明」などでも、同じ回を録画していれば、そちらを採る。
+                // これから放送される番組の「不明」「録画異常」は、利用者が手動で付けたものなので、そのまま採る
+                if (IsRecorded(e)) { return e; }
+                if ((e.Status == (int)RecStatus.不明 || e.Status == (int)RecStatus.録画異常) && DateTime.Now < e.Start) { return e; }
+                RecEntry recorded = index.FirstOrDefault(x =>
+                    IsRecorded(x) &&
+                    (genre == null || Genre.IsMatch(genre, x.Genre)) &&
+                    TitleMatcher.IsSameEpisode(key, description, x.Key, x.Description));
+                if (recorded != null) { return recorded; }
+            }
             // 無ければ、TitleMatcher.FindSameRerun と同じ条件(TitleIndex.cs)
-            if (e == null && TitleMatcher.IsRerunOrSelection(key))
+            if ( TitleMatcher.IsRerunOrSelection(key))
             {
                 e = index.FirstOrDefault(x =>
-                    (x.Status == (int)RecStatus.録画完了 || x.Status == (int)RecStatus.視聴済み) &&
+                    IsRecorded(x) &&
                     (genre == null || Genre.IsMatch(genre, x.Genre)) &&
-                    TitleMatcher.IsSameRerun(key, description, x.Key, x.Description));
+                    TitleMatcher.IsSameRerun(key, description, x.Key, x.Description)) ?? e;
             }
             return e;
         }
+
+        static bool IsRecorded(RecEntry e) { return e.Status == (int)RecStatus.録画完了 || e.Status == (int)RecStatus.視聴済み; }
 
         const string DefaultMarkStatuses = "予約済み,録画完了,視聴済み,無効登録";
 

@@ -322,7 +322,10 @@ namespace EpgTimer.UserCtrlView
             // 登録せずに検索した結果は、_searchLogResultItemsにだけある
             List<SearchLogResultItem> items1 = _searchLogItems.SelectMany(x1 => x1.resultItems).Union(_searchLogResultItems)
                 .Where(x1 => !x1.confirmed && x1.recodeStatus == RecLogItem.RecodeStatuses.NONE).ToList();
-            await Task.Run(() => db_SearchLog.searchTitleByRecLog(items1, true));
+            // 予約済みの番組は、状態は変わらず、録画済みの印だけが付く
+            List<SearchLogResultItem> items2 = _searchLogItems.SelectMany(x1 => x1.resultItems).Union(_searchLogResultItems)
+                .Where(x1 => !x1.confirmed && x1.recodeStatus == RecLogItem.RecodeStatuses.予約済み).ToList();
+            await Task.Run(() => db_SearchLog.searchTitleByRecLog(items1.Concat(items2).ToList(), true));
             //
             if (_bgw_UpdateSearchResults.IsBusy) { return; }
             if (items1.TrueForAll(x1 => x1.recodeStatus == RecLogItem.RecodeStatuses.NONE)) { return; }
