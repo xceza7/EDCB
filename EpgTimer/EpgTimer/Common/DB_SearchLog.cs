@@ -438,7 +438,8 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// Update if exists OR Insert New.
+        /// 登録されていなければ、新しく登録する。登録済みなら、検索結果だけを保存する。
+        /// 登録済みの検索条件は、他のPCやMCPで変えられていることがあるので、ここでは書き換えない（updateCondition）
         /// </summary>
         /// <param name="logItem0"></param>
         /// <param name="error0">保存できなかった検索ログがあれば、その名前と原因。全て保存できたらnull</param>
@@ -461,10 +462,6 @@ namespace EpgTimer.Common
                             {
                                 if (base.exists(logItem1.ID, cmd1))
                                 {
-                                    // 検索結果は条件に合わせて削除もするので、条件を全て保存できてから、最後に保存する
-                                    _db_EpgSearchKeyInfo.update(logItem1.epgSearchKeyInfoS, cmd1);
-                                    _db_NotWord.update(logItem1, cmd1);
-                                    update_(logItem1, cmd1);
                                     _db_SearchLogResult.update4LogItem(logItem1, cmd1);
                                 }
                                 else
@@ -498,6 +495,122 @@ namespace EpgTimer.Common
                 }
             }
             return count_NewItem1;
+        }
+
+        public enum conditionResults
+        {
+            success,
+            /// <summary>読んだ後に、他（他のPCのEpgTimer、MCP）で変えられていた</summary>
+            conflict,
+            /// <summary>検索ログが無い（他で削除された）</summary>
+            notFound,
+            error,
+        };
+
+        /// <summary>
+        /// DBにある、今の検索条件とNotワードを、検索ログに入れる（検索結果は変えない）。
+        /// まだDBに無いNotワード（登録に失敗したもの）があれば、先に登録する。
+        /// </summary>
+        /// <returns>success, notFound, error。success以外の時は、検索ログを変えない</returns>
+        public conditionResults reloadCondition(SearchLogItem logItem0, out string error0)
+        {
+            error0 = null;
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        EpgSearchKeyInfoS key1 = base.exists(logItem0.ID, cmd1) ? _db_EpgSearchKeyInfo.select(logItem0.epgSearchKeyInfoS.ID, cmd1) : null;
+                        if (key1 == null) { return conditionResults.notFound; }
+                        //
+                        foreach (SearchLogNotWordItem item1 in logItem0.notWordItems_Get().Where(x1 => x1.ID < 0).ToList())
+                        {
+                            item1.searchLogID = logItem0.ID;
+                            _db_NotWord.insert(item1, cmd1);
+                        }
+                        List<SearchLogNotWordItem> notWordItems1 = _db_NotWord.getNotWordItems(logItem0, cmd1);
+                        logItem0.epgSearchKeyInfoS = key1;
+                        logItem0.notWordItem_Replace(notWordItems1);
+                        return conditionResults.success;
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+                error0 = ex0.Message;
+                return conditionResults.error;
+            }
+        }
+
+        /// <summary>
+        /// 登録済みの検索ログの、名前、検索条件、Notワードを書き換える。
+        /// 編集を始めた時の内容と、今のDBの内容が違えば、他で変えられているので、書き換えない。
+        /// </summary>
+        /// <param name="logItem0">書き込む内容（検索結果は保存しない）</param>
+        /// <param name="keyLastUpdate0">編集を始めた時の、検索条件の更新日時</param>
+        /// <param name="notWordItems0">編集を始めた時の、Notワード</param>
+        public conditionResults updateCondition(SearchLogItem logItem0, DateTime keyLastUpdate0, ICollection<SearchLogNotWordItem> notWordItems0, out string error0)
+        {
+            error0 = null;
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlTransaction tran1 = sqlConn1.BeginTransaction())
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        cmd1.Transaction = tran1;
+                        // 比べてから書き込むまでの間に、他から変えられないようにする
+                        cmd1.CommandText = "SELECT COUNT(*) FROM " + DB_EpgSearchKeyInfo.TABLE_NAME + " WITH (UPDLOCK, HOLDLOCK) WHERE " + COLUMN_ID + "=" + logItem0.epgSearchKeyInfoS.ID;
+                        cmd1.ExecuteScalar();
+                        cmd1.CommandText = "SELECT COUNT(*) FROM " + DB_SearchLogNotWord.TABLE_NAME + " WITH (UPDLOCK, HOLDLOCK) WHERE " + DB_SearchLogNotWord.COLUMN_searchLogID + "=" + logItem0.ID;
+                        cmd1.ExecuteScalar();
+                        //
+                        EpgSearchKeyInfoS key1 = base.exists(logItem0.ID, cmd1) ? _db_EpgSearchKeyInfo.select(logItem0.epgSearchKeyInfoS.ID, cmd1) : null;
+                        if (key1 == null) { return conditionResults.notFound; }
+                        if (key1.lastUpdate != keyLastUpdate0 || !isSameNotWords(_db_NotWord.getNotWordItems(logItem0, cmd1), notWordItems0))
+                        {
+                            return conditionResults.conflict;
+                        }
+                        //
+                        _db_EpgSearchKeyInfo.update(logItem0.epgSearchKeyInfoS, cmd1);
+                        _db_NotWord.update(logItem0, cmd1);
+                        cmd1.CommandText = "UPDATE " + tableName + " SET " + COLUMN_name + "=" + createTextValue(logItem0.name, NAME_MAXLENGTH) +
+                            "," + COLUMN_lastUpdate + "=" + q(logItem0.epgSearchKeyInfoS.lastUpdate.ToString(timeStampStrFormat)) +
+                            " WHERE " + COLUMN_ID + "=" + logItem0.ID;
+                        cmd1.ExecuteNonQuery();
+                        tran1.Commit();
+                        return conditionResults.success;
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+                error0 = ex0.Message;
+                return conditionResults.error;
+            }
+        }
+
+        /// <summary>
+        /// Notワードは、検索条件とは別の表にあり、検索条件の更新日時では、変わったことが分からないので、中身を比べる
+        /// </summary>
+        public static bool isSameNotWords(ICollection<SearchLogNotWordItem> items0, ICollection<SearchLogNotWordItem> items1)
+        {
+            if (items0.Count != items1.Count) { return false; }
+            Dictionary<long, SearchLogNotWordItem> dict1 = items1.Where(x1 => 0 <= x1.ID).ToDictionary(x1 => x1.ID);
+            return items0.All(x1 =>
+            {
+                SearchLogNotWordItem x2;
+                return dict1.TryGetValue(x1.ID, out x2)
+                    && x1.word == x2.word && x1.isTitleOnly == x2.isTitleOnly && x1.isRegex == x2.isRegex
+                    && x1.isFilteringByGanre == x2.isFilteringByGanre
+                    && (!x1.isFilteringByGanre || x1.contentKindInfo.Data.Key == x2.contentKindInfo.Data.Key);
+            });
         }
 
         public long insert(SearchLogItem logItem0, SqlCommand cmd0)

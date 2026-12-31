@@ -48,6 +48,15 @@ namespace EpgTimer.UserCtrlView
         LogItemBackup _logItem_BeforeEdit = null;
         bool _isSearchedInEditor = false;
         /// <summary>
+        /// 編集を始めた時の、DBの内容。保存する時に、他（他のPCのEpgTimer、MCP）で変えられていないかを確かめる
+        /// </summary>
+        DateTime _keyLastUpdate_BeforeEdit;
+        List<SearchLogNotWordItem> _notWordItems_BeforeEdit = new List<SearchLogNotWordItem>();
+        /// <summary>
+        /// 編集を始めた時に、他で変えられた検索条件を読み込んだ。検索結果は、まだ前の条件のもの
+        /// </summary>
+        bool _isConditionReloaded = false;
+        /// <summary>
         /// ListView.ItemsSource
         /// </summary>
         ObservableCollection<SearchLogNotWordItem> _notWordItems = new ObservableCollection<SearchLogNotWordItem>();
@@ -577,6 +586,7 @@ namespace EpgTimer.UserCtrlView
             if (logItem0 == null) { return; }
             if (logItem0.epgSearchKeyInfoS == null) { return; } // 検索ログアイテムをダブルクリックするとNullReferenceExceptionが発生することがあった。原因不明
             //
+            reloadCondition_BeforeEdit(logItem0);
             logItem_Edit = logItem0;
             _isAddingNew = false;
             clearEditor();
@@ -655,10 +665,33 @@ namespace EpgTimer.UserCtrlView
             _isSearchLogItemEdited = false;
         }
 
+        /// <summary>
+        /// 検索条件とNotワードは、他で変えられていることがあるので、編集を始める時に、DBから読み直す
+        /// </summary>
+        void reloadCondition_BeforeEdit(SearchLogItem logItem0)
+        {
+            DateTime keyLastUpdate1 = logItem0.epgSearchKeyInfoS.lastUpdate;
+            List<SearchLogNotWordItem> notWordItems1 = logItem0.notWordItems_Get().ToList();
+            _isConditionReloaded = false;
+            if (0 <= logItem0.ID)
+            {
+                string error1;
+                // 読めなかった時は、今の内容で編集を始める。保存する時に、DBの内容と比べるので、上書きはしない
+                if (db_SearchLog.reloadCondition(logItem0, out error1) == DB_SearchLog.conditionResults.success)
+                {
+                    _isConditionReloaded = (logItem0.epgSearchKeyInfoS.lastUpdate != keyLastUpdate1
+                        || !DB_SearchLog.isSameNotWords(notWordItems1, logItem0.notWordItems_Get().ToList()));
+                }
+            }
+            _keyLastUpdate_BeforeEdit = logItem0.epgSearchKeyInfoS.lastUpdate;
+            _notWordItems_BeforeEdit = logItem0.notWordItems_Get().Select(x1 => x1.clone()).ToList();
+        }
+
         void showEditor_New()
         {
             logItem_Edit = null;
             _isAddingNew = true;
+            _isConditionReloaded = false;
             clearEditor();
             showEditor(updateButtonText0: "追加");
         }
@@ -1158,13 +1191,18 @@ namespace EpgTimer.UserCtrlView
         /// <summary>
         /// Notワードを追加した検索ログを検索し直して、検索結果を表示する
         /// </summary>
-        /// <param name="isSave0">DBに保存する。編集中の検索ログは、「追加」「更新」が押された時に保存するので、falseにする</param>
+        /// <param name="isSave0">検索結果をDBに保存する（Notワードは、addNotWord()で登録済み）。編集中の検索ログは、「追加」「更新」が押された時に保存するので、falseにする</param>
         void search_AddNotWord(List<SearchLogItem> searchLogItems0, bool isSave0)
         {
             if (searchLogItems0.Count == 0) { return; }     // 追加できたNotWordが無い
             //
             ObservableCollection<SearchLogResultItem> searchLogResultItems1 = new ObservableCollection<SearchLogResultItem>();
             ErrCode err1 = ErrCode.CMD_SUCCESS;
+            if (isSave0)
+            {
+                // 他で変えられた検索条件があれば、それで検索する。削除されていれば、保存しない（登録し直してしまうため）
+                searchLogItems0 = searchLogItems0.Where(reloadCondition_BeforeSearch).ToList();
+            }
             foreach (var logItem1 in searchLogItems0)
             {
                 ErrCode err2 = search(logItem1);
@@ -1187,6 +1225,17 @@ namespace EpgTimer.UserCtrlView
                 listView_Result.ItemsSource = _searchLogResultItems = searchLogResultItems1;
                 changeVisibility_Resutltems();
             }));
+        }
+
+        bool reloadCondition_BeforeSearch(SearchLogItem logItem0)
+        {
+            string error1;
+            DB_SearchLog.conditionResults res1 = db_SearchLog.reloadCondition(logItem0, out error1);
+            if (res1 != DB_SearchLog.conditionResults.success)
+            {
+                showSaveFailed("「" + logItem0.name + "」\n" + (res1 == DB_SearchLog.conditionResults.notFound ? "この検索ログは、他で削除されています。" : error1));
+            }
+            return res1 == DB_SearchLog.conditionResults.success;
         }
 
         /// <summary>
@@ -1427,7 +1476,7 @@ namespace EpgTimer.UserCtrlView
         }
 
         /// <summary>
-        /// 検索ログをDBに保存する。保存できなかった時は、メッセージで知らせる。バックグラウンドのスレッドからも呼べる
+        /// 新しい検索ログの登録と、登録済みの検索ログの検索結果の保存。登録済みの検索条件は変えない（saveCondition）。保存できなかった時は、メッセージで知らせる。バックグラウンドのスレッドからも呼べる
         /// </summary>
         /// <returns>新規に登録した件数</returns>
         int saveSearchLogItems(List<SearchLogItem> searchLogItems0)
@@ -1436,21 +1485,62 @@ namespace EpgTimer.UserCtrlView
             int count_NewItem1 = db_SearchLog.updateOrInsert(searchLogItems0, out error1);
             if (error1 != null)
             {
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    MessageBox.Show("データベースに保存できませんでした。\n\n" + error1, "検索ログの保存", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }));
+                showSaveFailed(error1);
             }
             return count_NewItem1;
+        }
+
+        /// <summary>
+        /// 保存できなかったことを知らせる。バックグラウンドのスレッドからも呼べる
+        /// </summary>
+        void showSaveFailed(string error0)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                MessageBox.Show("データベースに保存できませんでした。\n\n" + error0, "検索ログの保存", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }));
+        }
+
+        /// <summary>
+        /// 編集した、登録済みの検索ログの、名前、検索条件、Notワードを保存する。保存できた時だけ、検索ログ（メモリ上）も変える。
+        /// 編集を始めた後に、他で変えられていれば、保存しない
+        /// </summary>
+        DB_SearchLog.conditionResults saveCondition(SearchLogItem logItem0, string name0, ICollection<SearchLogNotWordItem> notWordItems0, out string error0)
+        {
+            EpgSearchKeyInfoS key1 = getEpgSearchKeyInfoFromEditor(logItem0.epgSearchKeyInfoS.ID);
+            key1.lastUpdate = DateTime.Parse(DateTime.Now.ToString(DB.timeStampStrFormat));     // DBと同じ値にする(誤差切り捨て)
+            SearchLogItem edited1 = new SearchLogItem(logItem0.tabID) { ID = logItem0.ID, name = name0, epgSearchKeyInfoS = key1 };
+            edited1.notWordItem_Replace(notWordItems0);
+            DB_SearchLog.conditionResults res1 = db_SearchLog.updateCondition(edited1, _keyLastUpdate_BeforeEdit, _notWordItems_BeforeEdit, out error0);
+            if (res1 == DB_SearchLog.conditionResults.success)
+            {
+                logItem0.name = name0;
+                logItem0.lastUpdate = key1.lastUpdate;
+                logItem0.epgSearchKeyInfoS = key1;
+                logItem0.notWordItem_Replace(notWordItems0);
+            }
+            return res1;
         }
 
         void update_SearchLogItem_Service()
         {
             if (logItem_Edit == null) { return; }
             //
-            logItem_Edit.epgSearchKeyInfoS = getEpgSearchKeyInfoFromEditor(logItem_Edit.epgSearchKeyInfoS.ID);
-            saveSearchLogItems(new List<SearchLogItem>() { logItem_Edit });
+            SearchLogItem logItem1 = logItem_Edit;
             logItem_Edit = null;
+            string error1;
+            switch (saveCondition(logItem1, logItem1.name, _notWordItems_BeforeEdit, out error1))
+            {
+                case DB_SearchLog.conditionResults.conflict:
+                    showSaveFailed("「" + logItem1.name + "」\n編集している間に、他で検索条件が変えられました。もう一度選ぶと、今の条件が表示されます。");
+                    break;
+                case DB_SearchLog.conditionResults.notFound:
+                    showSaveFailed("「" + logItem1.name + "」\nこの検索ログは、他で削除されています。");
+                    break;
+                case DB_SearchLog.conditionResults.error:
+                    showSaveFailed("「" + logItem1.name + "」\n" + error1);
+                    break;
+            }
         }
 
         void addLog(string log0)
@@ -1724,7 +1814,6 @@ namespace EpgTimer.UserCtrlView
         private void button_Editor_UpdateSearchLogItem_Click(object sender, RoutedEventArgs e)
         {
             SearchLogItem logItem_Edit1 = logItem_Edit;
-            logItem_Edit = null;
             if (logItem_Edit1 == null)
             {
                 if (!_isAddingNew)
@@ -1734,11 +1823,39 @@ namespace EpgTimer.UserCtrlView
                 // 「検索」を押さずに「追加」が押された
                 logItem_Edit1 = new SearchLogItem(tabInfo.ID);
             }
-            logItem_Edit1.name = textBox_Editor_SeachLogName.Text;
-            EpgSearchKeyInfoS epgSearchKeyInfoS1 = getEpgSearchKeyInfoFromEditor(logItem_Edit1.epgSearchKeyInfoS.ID);
-            logItem_Edit1.epgSearchKeyInfoS = epgSearchKeyInfoS1;
             cancelEditNotWordItem();
-            logItem_Edit1.notWordItem_Replace(_notWordItems);
+            bool isSaved1 = false;
+            if (0 <= logItem_Edit1.ID)
+            {
+                string error1;
+                switch (saveCondition(logItem_Edit1, textBox_Editor_SeachLogName.Text, _notWordItems.ToList(), out error1))
+                {
+                    case DB_SearchLog.conditionResults.success:
+                        isSaved1 = true;
+                        break;
+                    case DB_SearchLog.conditionResults.conflict:
+                        if (MessageBox.Show("編集している間に、他で検索条件かNotワードが変えられたため、保存していません。\n今の内容を読み直しますか？\n\n" +
+                            "「OK」：読み直して、編集をやり直す（編集した内容は失われます）\n「キャンセル」：編集画面に戻る",
+                            "検索ログの保存", MessageBoxButton.OKCancel, MessageBoxImage.Exclamation) == MessageBoxResult.OK)
+                        {
+                            restoreLogItem_BeforeEdit(logItem_Edit1);
+                            setLogItem2Editor(logItem_Edit1);
+                        }
+                        return;
+                    case DB_SearchLog.conditionResults.error:
+                        showSaveFailed(error1);
+                        return;
+                    case DB_SearchLog.conditionResults.notFound:
+                        break;      // 他で削除されている。編集した内容で、登録し直す
+                }
+            }
+            logItem_Edit = null;
+            if (!isSaved1)
+            {
+                logItem_Edit1.name = textBox_Editor_SeachLogName.Text;
+                logItem_Edit1.epgSearchKeyInfoS = getEpgSearchKeyInfoFromEditor(logItem_Edit1.epgSearchKeyInfoS.ID);
+                logItem_Edit1.notWordItem_Replace(_notWordItems);
+            }
             //
             int index1 = _searchLogItems.IndexOf(logItem_Edit1);
             if (index1 < 0)
@@ -1753,7 +1870,7 @@ namespace EpgTimer.UserCtrlView
                 _searchLogItems[index1] = logItem_Edit1;
             }
 
-            if (_isSearchLogItemEdited)
+            if (_isSearchLogItemEdited || _isConditionReloaded)
             {
                 CommonManager.CmdErrMsgTypical(search(logItem_Edit1), "検索");
                 judgeRecorded(new List<SearchLogItem>() { logItem_Edit1 });
