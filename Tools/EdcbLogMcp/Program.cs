@@ -25,6 +25,7 @@ builder.Services
     .WithStdioServerTransport()
     .WithTools<RecLogTools>()
     .WithTools<SearchLogTools>()
+    .WithTools<SearchLogEditTools>()
     .WithTools<RecordedCheckTools>()
     .WithTools<ReserveTools>()
     .WithTools<ReserveListTools>()

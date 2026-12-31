@@ -198,7 +198,7 @@ namespace EdcbLogMcp
         }
 
         /// <summary>全角・半角、大文字・小文字、空白の違いを無くす(放送局名の「ＮＨＫ総合１」と「NHK総合1」など)</summary>
-        static string NormalizeName(string name)
+        internal static string NormalizeName(string name)
         {
             return Regex.Replace((name ?? string.Empty).Normalize(NormalizationForm.FormKC), @"\s", string.Empty).ToUpperInvariant();
         }

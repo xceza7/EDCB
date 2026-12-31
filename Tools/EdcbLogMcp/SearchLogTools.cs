@@ -134,17 +134,41 @@ namespace EdcbLogMcp
             }).ToList();
         }
 
-        /// <summary>freeCAFlag の列は bit なので、無料のみ(1)と有料のみ(2)は isPaidOnly で区別する。isPaidOnly は後から加わった列で、無いことがある</summary>
-        static string ReadBroadcastType(SqlDataReader r)
+        static List<ushort> ReadUShortList(SqlDataReader r, string column)
         {
-            if (!Flag(r, r.GetOrdinal("freeCAFlag"))) { return null; }
-            int paid = Enumerable.Range(0, r.FieldCount).FirstOrDefault(i => r.GetName(i) == "isPaidOnly", -1);
-            return 0 <= paid && Flag(r, paid) ? "有料のみ" : "無料のみ";
+            byte[] bytes = r[column] as byte[] ?? Array.Empty<byte>();
+            return Enumerable.Range(0, bytes.Length / 2).Select(i => BitConverter.ToUInt16(bytes, i * 2)).ToList();
         }
 
-        static int ReadInt(SqlDataReader r, string column)
+        /// <summary>EpgSearchKeyInfo の行(SELECT k.*)を、サーバーでの検索に使える形にする</summary>
+        internal static EpgSearchKeyInfo ReadSearchKey(SqlDataReader r)
         {
-            return r[column] is DBNull ? 0 : Convert.ToInt32(r[column]);
+            byte ReadFlag(string column) { return (byte)(Flag(r, r.GetOrdinal(column)) ? 1 : 0); }
+            ushort ReadMinutes(string column) { return r[column] is DBNull ? (ushort)0 : Convert.ToUInt16(r[column]); }
+
+            var key = new EpgSearchKeyInfo
+            {
+                andKey = Text(r, r.GetOrdinal("andKey")) ?? string.Empty,
+                notKey = Text(r, r.GetOrdinal("notKey")) ?? string.Empty,
+                regExpFlag = ReadFlag("regExpFlag"),
+                aimaiFlag = ReadFlag("aimaiFlag"),
+                titleOnlyFlag = ReadFlag("titleOnlyFlag"),
+                caseFlag = ReadFlag("caseFlag"),
+                serviceList = ReadServiceList(r, "serviceList"),
+                contentList = ReadContentList(r, "contentList"),
+                notContetFlag = ReadFlag("notContetFlag"),
+                dateList = ReadDateList(r, "dateList"),
+                notDateFlag = ReadFlag("notDateFlag"),
+                videoList = ReadUShortList(r, "videoList"),
+                audioList = ReadUShortList(r, "audioList"),
+                freeCAFlag = ReadFlag("freeCAFlag"),
+                chkDurationMin = ReadMinutes("chkDurationMin"),
+                chkDurationMax = ReadMinutes("chkDurationMax"),
+            };
+            // 列は bit なので、無料のみ(1)と有料のみ(2)は isPaidOnly で区別する。isPaidOnly は後から加わった列で、無いことがある
+            int paid = Enumerable.Range(0, r.FieldCount).FirstOrDefault(i => r.GetName(i) == "isPaidOnly", -1);
+            if (key.freeCAFlag == 1 && 0 <= paid && Flag(r, paid)) { key.freeCAFlag = 2; }
+            return key;
         }
 
         [McpServerTool(Name = "search_log_list", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -173,20 +197,7 @@ namespace EdcbLogMcp
                         Name = Text(r, 1),
                         TabId = r.IsDBNull(2) ? (long?)null : Convert.ToInt64(r.GetValue(2)),
                         LastUpdate = r.IsDBNull(3) ? null : Out.Time(r.GetDateTime(3)),
-                        AndKey = Text(r, r.GetOrdinal("andKey")),
-                        NotKey = Text(r, r.GetOrdinal("notKey")),
-                        Regex = Flag(r, r.GetOrdinal("regExpFlag")),
-                        Fuzzy = Flag(r, r.GetOrdinal("aimaiFlag")),
-                        TitleOnly = Flag(r, r.GetOrdinal("titleOnlyFlag")),
-                        CaseSensitive = Flag(r, r.GetOrdinal("caseFlag")),
-                        Services = ReadServiceList(r, "serviceList"),
-                        Genres = ReadContentList(r, "contentList"),
-                        ExcludeGenres = Flag(r, r.GetOrdinal("notContetFlag")),
-                        Times = ReadDateList(r, "dateList"),
-                        ExcludeTimes = Flag(r, r.GetOrdinal("notDateFlag")),
-                        DurationMin = ReadInt(r, "chkDurationMin"),
-                        DurationMax = ReadInt(r, "chkDurationMax"),
-                        BroadcastType = ReadBroadcastType(r),
+                        Key = ReadSearchKey(r),
                     }, ct).ConfigureAwait(false);
 
                 // 検索結果の件数(状態別、チェック済みか)
@@ -210,6 +221,7 @@ namespace EdcbLogMcp
                 Dictionary<long, string> stationNames = StationNames(_srv.TryLoadChannels(out string stationError));
                 var list = logs.Select(l =>
                 {
+                    EpgSearchKeyInfo key = l.Key;
                     var mine = counts.Where(c => c.LogId == l.Id).ToList();
                     var byStatus = new SortedDictionary<string, long>();
                     foreach (var c in mine)
@@ -221,26 +233,26 @@ namespace EdcbLogMcp
                     {
                         id = l.Id,
                         name = l.Name,
-                        keyword = l.AndKey,
-                        notKeyword = string.IsNullOrEmpty(l.NotKey) ? null : l.NotKey,
-                        regex = l.Regex ? true : (bool?)null,
-                        fuzzy = ReserveListTools.TrueOrNull(l.Fuzzy),
-                        titleOnly = l.TitleOnly ? true : (bool?)null,
-                        caseSensitive = ReserveListTools.TrueOrNull(l.CaseSensitive),
-                        serviceCount = l.Services.Count,
-                        services = l.Services.Count > ReserveListTools.MaxServices ? null : l.Services.Select(s => ReserveListTools.ServiceName(s, stationNames)),
-                        servicesByNetwork = l.Services.Count <= ReserveListTools.MaxServices ? null :
-                            l.Services.GroupBy(SrvConnection.NetworkName).ToDictionary(g => g.Key, g => g.Count()),
-                        genres = ReserveListTools.NullIfEmpty(l.Genres.Select(Genre.FullName).Distinct()),
-                        excludeGenres = ReserveListTools.TrueOrNull(l.Genres.Count > 0 && l.ExcludeGenres),
-                        times = ReserveListTools.NullIfEmpty(l.Times.Select(ReserveListTools.TimeRange)),
-                        excludeTimes = ReserveListTools.TrueOrNull(l.Times.Count > 0 && l.ExcludeTimes),
-                        durationMinutes = l.DurationMin == 0 && l.DurationMax == 0 ? null : new
+                        keyword = key.andKey,
+                        notKeyword = ReserveListTools.NullIfEmpty(key.notKey),
+                        regex = ReserveListTools.TrueOrNull(key.regExpFlag != 0),
+                        fuzzy = ReserveListTools.TrueOrNull(key.aimaiFlag != 0),
+                        titleOnly = ReserveListTools.TrueOrNull(key.titleOnlyFlag != 0),
+                        caseSensitive = ReserveListTools.TrueOrNull(key.caseFlag != 0),
+                        serviceCount = key.serviceList.Count,
+                        services = key.serviceList.Count > ReserveListTools.MaxServices ? null : key.serviceList.Select(s => ReserveListTools.ServiceName(s, stationNames)),
+                        servicesByNetwork = key.serviceList.Count <= ReserveListTools.MaxServices ? null :
+                            key.serviceList.GroupBy(SrvConnection.NetworkName).ToDictionary(g => g.Key, g => g.Count()),
+                        genres = ReserveListTools.NullIfEmpty(key.contentList.Select(Genre.FullName).Distinct()),
+                        excludeGenres = ReserveListTools.TrueOrNull(key.contentList.Count > 0 && key.notContetFlag != 0),
+                        times = ReserveListTools.NullIfEmpty(key.dateList.Select(ReserveListTools.TimeRange)),
+                        excludeTimes = ReserveListTools.TrueOrNull(key.dateList.Count > 0 && key.notDateFlag != 0),
+                        durationMinutes = key.chkDurationMin == 0 && key.chkDurationMax == 0 ? null : new
                         {
-                            min = l.DurationMin == 0 ? (int?)null : l.DurationMin,
-                            max = l.DurationMax == 0 ? (int?)null : l.DurationMax,
+                            min = key.chkDurationMin == 0 ? (int?)null : key.chkDurationMin,
+                            max = key.chkDurationMax == 0 ? (int?)null : key.chkDurationMax,
                         },
-                        broadcastType = l.BroadcastType,
+                        broadcastType = key.freeCAFlag == 1 ? "無料のみ" : key.freeCAFlag == 2 ? "有料のみ" : null,
                         tabId = l.TabId,
                         lastUpdate = l.LastUpdate,
                         resultTotal = mine.Sum(c => c.Count),

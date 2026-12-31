@@ -130,7 +130,7 @@ namespace EdcbLogMcp
         }
 
         /// <summary>
-        /// 検索ログの検索結果を「チェック済み」にする。このプログラムで、データベースに書き込むのは、これだけ。
+        /// 検索ログの検索結果を「チェック済み」にする。このプログラムで、データベースに書き込むのは、これと UpdateSearchConditionAsync だけ。
         /// </summary>
         /// <returns>今回チェック済みにした検索結果のID(元からチェック済みのもの、存在しないものは含まない)</returns>
         public async Task<List<long>> MarkCheckedAsync(IReadOnlyList<long> ids, CancellationToken ct)
@@ -171,6 +171,50 @@ namespace EdcbLogMcp
                 }
             }
             return changed;
+        }
+
+        /// <summary>
+        /// 検索ログ1件の、検索条件のうち、キーワード・除外キーワード・放送局だけを書き換える。
+        /// before は、読んだ時の条件。その後に、EpgTimer の画面などで変えられていたら、書き換えずに false を返す。
+        /// </summary>
+        public async Task<bool> UpdateSearchConditionAsync(long searchLogId, long keyId, EpgTimer.EpgSearchKeyInfo before, EpgTimer.EpgSearchKeyInfo after, CancellationToken ct)
+        {
+            if (_configError != null) { throw new InvalidOperationException(_configError); }
+
+            var csb = new SqlConnectionStringBuilder(_connectionString) { ApplicationIntent = ApplicationIntent.ReadWrite };
+            using (var conn = new SqlConnection(csb.ConnectionString))
+            {
+                await conn.OpenAsync(ct).ConfigureAwait(false);
+                using (var tx = conn.BeginTransaction())
+                using (var cmd = conn.CreateCommand())
+                {
+                    void Add(string name, System.Data.SqlDbType type, object value) { cmd.Parameters.Add(new SqlParameter(name, type) { Value = value }); }
+                    // EpgTimer と同じく、1局を8バイトで並べる
+                    byte[] Bytes(List<long> services) { return services.SelectMany(BitConverter.GetBytes).ToArray(); }
+
+                    cmd.Transaction = tx;
+                    cmd.CommandTimeout = 60;
+                    Add("@logId", System.Data.SqlDbType.BigInt, searchLogId);
+                    Add("@keyId", System.Data.SqlDbType.BigInt, keyId);
+                    Add("@now", System.Data.SqlDbType.DateTime, DateTime.Now);
+                    Add("@andKey", System.Data.SqlDbType.NVarChar, after.andKey);
+                    Add("@notKey", System.Data.SqlDbType.NVarChar, after.notKey);
+                    Add("@services", System.Data.SqlDbType.VarBinary, Bytes(after.serviceList));
+                    Add("@oldAndKey", System.Data.SqlDbType.NVarChar, before.andKey);
+                    Add("@oldNotKey", System.Data.SqlDbType.NVarChar, before.notKey);
+                    Add("@oldServices", System.Data.SqlDbType.VarBinary, Bytes(before.serviceList));
+                    // 放送局が無い時は、長さの足りない 0 が入っている
+                    cmd.CommandText = "UPDATE EpgSearchKeyInfo SET andKey = @andKey, notKey = @notKey, serviceList = @services, lastUpdate = @now " +
+                                      "WHERE ID = @keyId AND andKey = @oldAndKey AND notKey = @oldNotKey " +
+                                      "AND (serviceList = @oldServices OR DATALENGTH(serviceList) < 8 AND DATALENGTH(@oldServices) = 0)";
+                    if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) { return false; }
+                    // EpgTimer は、検索ログの lastUpdate が変わっていれば、タブを表示する時に、一覧を読み直す
+                    cmd.CommandText = "UPDATE searchLog SET lastUpdate = @now WHERE ID = @logId AND EpgSearchKeyInfoID = @keyId";
+                    if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1) { return false; }
+                    tx.Commit();
+                    return true;
+                }
+            }
         }
 
         /// <summary>1つの値(件数など)を返すSELECT文を実行する</summary>

@@ -68,7 +68,7 @@ namespace EdcbLogMcp
                 CtrlCmdUtil cmd = _srv.Create();
                 if (regex && (NeedsSrell(keyword) || NeedsSrell(notKeyword)) && !SrvConnection.UsesSrell(cmd))
                 {
-                    return Out.Error("今の EpgTimerSrv では、正規表現の後読み (?<= (?<! や、オプション (?i) などを使えません。先読み (?= (?! か、notKeyword を使ってください。");
+                    return Out.Error(SrellError);
                 }
                 List<SrvConnection.Channel> channels = Stations.Select(SrvConnection.LoadChannels(cmd), station, network);
                 Dictionary<long, string> stationNames = channels.GroupBy(c => c.ServiceKey).ToDictionary(g => g.Key, g => g.First().Name);
@@ -198,19 +198,21 @@ namespace EdcbLogMcp
         /// サーバーは、前後に空白のある「|」だけを「どれか」とみなすので、そろえる。
         /// 「A |」のように片側が空だと、サーバーでは全ての番組に当たってしまうので、空の側は除く。
         /// </summary>
-        static string NormalizeOr(string keyword)
+        internal static string NormalizeOr(string keyword)
         {
             return string.Join(" | ", (keyword ?? string.Empty).Split('|', '｜').Select(s => s.Trim()).Where(s => s.Length > 0));
         }
 
+        internal const string SrellError = "今の EpgTimerSrv では、正規表現の後読み (?<= (?<! や、オプション (?i) などを使えません。先読み (?= (?! か、notKeyword を使ってください。";
+
         /// <summary>VBScript の正規表現では使えない書き方(後読み (?<= や、オプション (?i) など)があるか</summary>
-        static bool NeedsSrell(string pattern)
+        internal static bool NeedsSrell(string pattern)
         {
             return pattern != null && Regex.IsMatch(pattern, @"(?<!\\)\(\?[^:=!]");
         }
 
         /// <summary>正規表現の誤りを探す(サーバーは、誤りや使えない書き方を、エラーにせず「0件」で返すため)。問題が無ければ null</summary>
-        static string CheckRegex(string pattern)
+        internal static string CheckRegex(string pattern)
         {
             string error = RegexChecker.Check(pattern);
             if (error != null) { return "正規表現が正しくありません: " + error; }

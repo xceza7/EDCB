@@ -377,9 +377,10 @@ namespace EdcbLogMcp
 
         internal static string ServiceName(long key, Dictionary<long, string> names)
         {
-            return names.TryGetValue(key, out string name) ? name :
-                "不明(" + (key >> 32 & 0xFFFF) + "-" + (key >> 16 & 0xFFFF) + "-" + (key & 0xFFFF) + ")";
+            return names.TryGetValue(key, out string name) ? name : "不明(" + ServiceNumber(key) + ")";
         }
+
+        internal static string ServiceNumber(long key) { return (key >> 32 & 0xFFFF) + "-" + (key >> 16 & 0xFFFF) + "-" + (key & 0xFFFF); }
 
         internal static ulong ServiceKey(ushort onid, ushort tsid, ushort sid) { return (ulong)onid << 32 | (ulong)tsid << 16 | sid; }
         static long ServiceKeyOf(ReserveData r) { return (long)ServiceKey(r.OriginalNetworkID, r.TransportStreamID, r.ServiceID); }
