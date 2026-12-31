@@ -280,7 +280,9 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 |---|---|
 | `broadcast` | 対象にする番組。`notEnded`=放送が終わっていない番組だけ(既定)、`ended`=放送が終わった番組だけ、`all`=全て |
 
-返す値: `scope`、`searchLogs`(`id` `name` `keyword` `notKeyword` `regex` `titleOnly` `tabId` `lastUpdate` `resultTotal` `resultUnchecked` `resultsByStatus` `notWordCount`)。件数は、`broadcast` に従う(「放送が終わった」の定義は、下の「検索ログの対象」)。
+返す値: `scope`、`stationError`、`searchLogs`(`id` `name`、検索条件、`tabId` `lastUpdate` `resultTotal` `resultUnchecked` `resultsByStatus` `notWordCount`)。件数は、`broadcast` に従う(「放送が終わった」の定義は、下の「検索ログの対象」)。
+
+検索条件の項目は `auto_add_list` と同じ名前で、指定の無いものは出さない: `keyword` `notKeyword` `regex` `fuzzy` `titleOnly` `caseSensitive` `serviceCount` `services` `genres` `excludeGenres` `times` `excludeTimes` `durationMinutes` `broadcastType`。検索ログは、`services` の放送局だけを探す。放送局が20より多い時は、`services` の代わりに、放送の種類ごとの数 `servicesByNetwork` を返す。EpgTimerSrv につながらない時は、`stationError` が付き、放送局は `不明(32736-32736-1024)` のように番号で返す。
 
 ### search_log_results
 

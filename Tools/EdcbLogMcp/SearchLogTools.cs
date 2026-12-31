@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.SqlClient;
+﻿using EpgTimer;
+using Microsoft.Data.SqlClient;
 using ModelContextProtocol.Server;
 using System;
 using System.Collections.Generic;
@@ -96,11 +97,63 @@ namespace EdcbLogMcp
             return r.IsDBNull(ordinal) ? null : r.GetString(ordinal);
         }
 
+        // 検索条件の列は、EpgTimer の DB_EpgSearchKeyInfo と同じ形で保存されている。条件が無ければ、長さの足りない 0 が入っている
+
+        static List<long> ReadServiceList(SqlDataReader r, string column)
+        {
+            byte[] bytes = r[column] as byte[] ?? Array.Empty<byte>();
+            return Enumerable.Range(0, bytes.Length / 8).Select(i => BitConverter.ToInt64(bytes, i * 8)).ToList();
+        }
+
+        /// <summary>4バイトの0だけなら「ジャンル無し」。「定時・総合」だけの時は、4バイトの0が2つ並んでいる</summary>
+        static List<EpgContentData> ReadContentList(SqlDataReader r, string column)
+        {
+            byte[] bytes = r[column] as byte[] ?? Array.Empty<byte>();
+            if (bytes.Length == 4 && bytes.All(b => b == 0)) { return new List<EpgContentData>(); }
+            return Enumerable.Range(0, bytes.Length / 4).Select(i => new EpgContentData
+            {
+                content_nibble_level_1 = bytes[i * 4],
+                content_nibble_level_2 = bytes[i * 4 + 1],
+                user_nibble_1 = bytes[i * 4 + 2],
+                user_nibble_2 = bytes[i * 4 + 3],
+            }).ToList();
+        }
+
+        /// <summary>1件10バイト: 開始の曜日(1)・時(2)・分(2)、終了の曜日(1)・時(2)・分(2)</summary>
+        static List<EpgSearchDateInfo> ReadDateList(SqlDataReader r, string column)
+        {
+            byte[] bytes = r[column] as byte[] ?? Array.Empty<byte>();
+            return Enumerable.Range(0, bytes.Length / 10).Select(i => i * 10).Select(p => new EpgSearchDateInfo
+            {
+                startDayOfWeek = bytes[p],
+                startHour = BitConverter.ToUInt16(bytes, p + 1),
+                startMin = BitConverter.ToUInt16(bytes, p + 3),
+                endDayOfWeek = bytes[p + 5],
+                endHour = BitConverter.ToUInt16(bytes, p + 6),
+                endMin = BitConverter.ToUInt16(bytes, p + 8),
+            }).ToList();
+        }
+
+        /// <summary>freeCAFlag の列は bit なので、無料のみ(1)と有料のみ(2)は isPaidOnly で区別する。isPaidOnly は後から加わった列で、無いことがある</summary>
+        static string ReadBroadcastType(SqlDataReader r)
+        {
+            if (!Flag(r, r.GetOrdinal("freeCAFlag"))) { return null; }
+            int paid = Enumerable.Range(0, r.FieldCount).FirstOrDefault(i => r.GetName(i) == "isPaidOnly", -1);
+            return 0 <= paid && Flag(r, paid) ? "有料のみ" : "無料のみ";
+        }
+
+        static int ReadInt(SqlDataReader r, string column)
+        {
+            return r[column] is DBNull ? 0 : Convert.ToInt32(r[column]);
+        }
+
         [McpServerTool(Name = "search_log_list", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-        [Description("「検索ログ」(EpgTimerの検索ログタブ)の一覧。各検索ログの、名前・検索キーワード・除外キーワード、" +
+        [Description("「検索ログ」(EpgTimerの検索ログタブ)の一覧。各検索ログの、名前・検索条件(キーワード、対象の放送局、ジャンル、日時、番組の長さなど。指定の無い項目は出ない)、" +
                      "検索結果の件数(状態別・未チェックの件数)、Notワードの件数を返す。何も書き込まない。" +
                      "検索ログは、これから放送される番組に録画すべきものが無いかを確かめるためのもの。件数は、既定(broadcast を省略した時)では、放送が終わっていない番組だけを数える" +
-                     "(放送済みの番組は、確認しても意味がないので、含めない)。「放送終了分について」と頼まれた時だけ、broadcast=ended にする。")]
+                     "(放送済みの番組は、確認しても意味がないので、含めない)。「放送終了分について」と頼まれた時だけ、broadcast=ended にする。" +
+                     "検索ログは、services の放送局だけを探す(serviceCount が放送局の数。多い時は、services の代わりに、放送の種類ごとの数 servicesByNetwork を返す)。" +
+                     "「検索漏れがある」「出てこない番組がある」と言われたら、まず検索条件を見て、program_search で全ての放送局を探した結果と比べる。")]
         public async Task<string> SearchLogList(
             [Description(BroadcastDescription)] string broadcast = null,
             CancellationToken ct = default)
@@ -111,7 +164,7 @@ namespace EdcbLogMcp
                 if (broadcastError != null) { return Out.Error(broadcastError); }
 
                 var logs = await _db.QueryAsync(
-                    "SELECT sl.ID, sl.name, sl.tabID, sl.lastUpdate, k.andKey, k.notKey, k.regExpFlag, k.titleOnlyFlag " +
+                    "SELECT sl.ID AS logID, sl.name AS logName, sl.tabID AS logTabID, sl.lastUpdate AS logLastUpdate, k.* " +
                     "FROM searchLog sl LEFT JOIN EpgSearchKeyInfo k ON sl.EpgSearchKeyInfoID = k.ID " +
                     "ORDER BY sl.listOrder, sl.ID",
                     r => new
@@ -120,10 +173,20 @@ namespace EdcbLogMcp
                         Name = Text(r, 1),
                         TabId = r.IsDBNull(2) ? (long?)null : Convert.ToInt64(r.GetValue(2)),
                         LastUpdate = r.IsDBNull(3) ? null : Out.Time(r.GetDateTime(3)),
-                        AndKey = Text(r, 4),
-                        NotKey = Text(r, 5),
-                        Regex = Flag(r, 6),
-                        TitleOnly = Flag(r, 7),
+                        AndKey = Text(r, r.GetOrdinal("andKey")),
+                        NotKey = Text(r, r.GetOrdinal("notKey")),
+                        Regex = Flag(r, r.GetOrdinal("regExpFlag")),
+                        Fuzzy = Flag(r, r.GetOrdinal("aimaiFlag")),
+                        TitleOnly = Flag(r, r.GetOrdinal("titleOnlyFlag")),
+                        CaseSensitive = Flag(r, r.GetOrdinal("caseFlag")),
+                        Services = ReadServiceList(r, "serviceList"),
+                        Genres = ReadContentList(r, "contentList"),
+                        ExcludeGenres = Flag(r, r.GetOrdinal("notContetFlag")),
+                        Times = ReadDateList(r, "dateList"),
+                        ExcludeTimes = Flag(r, r.GetOrdinal("notDateFlag")),
+                        DurationMin = ReadInt(r, "chkDurationMin"),
+                        DurationMax = ReadInt(r, "chkDurationMax"),
+                        BroadcastType = ReadBroadcastType(r),
                     }, ct).ConfigureAwait(false);
 
                 // 検索結果の件数(状態別、チェック済みか)
@@ -144,6 +207,7 @@ namespace EdcbLogMcp
                     "SELECT searchLogID, COUNT(*) FROM searchLogNotWord GROUP BY searchLogID",
                     r => new { LogId = Convert.ToInt64(r.GetValue(0)), Count = Convert.ToInt64(r.GetValue(1)) }, ct).ConfigureAwait(false);
 
+                Dictionary<long, string> stationNames = StationNames(_srv.TryLoadChannels(out string stationError));
                 var list = logs.Select(l =>
                 {
                     var mine = counts.Where(c => c.LogId == l.Id).ToList();
@@ -160,7 +224,23 @@ namespace EdcbLogMcp
                         keyword = l.AndKey,
                         notKeyword = string.IsNullOrEmpty(l.NotKey) ? null : l.NotKey,
                         regex = l.Regex ? true : (bool?)null,
+                        fuzzy = ReserveListTools.TrueOrNull(l.Fuzzy),
                         titleOnly = l.TitleOnly ? true : (bool?)null,
+                        caseSensitive = ReserveListTools.TrueOrNull(l.CaseSensitive),
+                        serviceCount = l.Services.Count,
+                        services = l.Services.Count > ReserveListTools.MaxServices ? null : l.Services.Select(s => ReserveListTools.ServiceName(s, stationNames)),
+                        servicesByNetwork = l.Services.Count <= ReserveListTools.MaxServices ? null :
+                            l.Services.GroupBy(SrvConnection.NetworkName).ToDictionary(g => g.Key, g => g.Count()),
+                        genres = ReserveListTools.NullIfEmpty(l.Genres.Select(Genre.FullName).Distinct()),
+                        excludeGenres = ReserveListTools.TrueOrNull(l.Genres.Count > 0 && l.ExcludeGenres),
+                        times = ReserveListTools.NullIfEmpty(l.Times.Select(ReserveListTools.TimeRange)),
+                        excludeTimes = ReserveListTools.TrueOrNull(l.Times.Count > 0 && l.ExcludeTimes),
+                        durationMinutes = l.DurationMin == 0 && l.DurationMax == 0 ? null : new
+                        {
+                            min = l.DurationMin == 0 ? (int?)null : l.DurationMin,
+                            max = l.DurationMax == 0 ? (int?)null : l.DurationMax,
+                        },
+                        broadcastType = l.BroadcastType,
                         tabId = l.TabId,
                         lastUpdate = l.LastUpdate,
                         resultTotal = mine.Sum(c => c.Count),
@@ -173,6 +253,7 @@ namespace EdcbLogMcp
                 {
                     count = list.Count,
                     scope,
+                    stationError,
                     searchLogs = list,
                 });
             }

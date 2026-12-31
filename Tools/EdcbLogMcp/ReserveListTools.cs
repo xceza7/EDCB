@@ -17,7 +17,7 @@ namespace EdcbLogMcp
     [McpServerToolType]
     public sealed class ReserveListTools
     {
-        const int MaxServices = 20;
+        internal const int MaxServices = 20;
         const int Recorded = (int)(RecStatus.録画完了 | RecStatus.視聴済み);
         const string DayNames = "日月火水木金土";
 
@@ -367,7 +367,7 @@ namespace EdcbLogMcp
             return new { id = r.ReserveID, start = Out.Time(r.StartTime), title = r.Title, enabled = r.RecSetting.IsEnable };
         }
 
-        static string TimeRange(EpgSearchDateInfo d)
+        internal static string TimeRange(EpgSearchDateInfo d)
         {
             return Day(d.startDayOfWeek) + " " + d.startHour.ToString("00") + ":" + d.startMin.ToString("00") + "〜" +
                    Day(d.endDayOfWeek) + " " + d.endHour.ToString("00") + ":" + d.endMin.ToString("00");
@@ -375,7 +375,7 @@ namespace EdcbLogMcp
 
         static string Day(int day) { return DayNames[day % 7].ToString(); }
 
-        static string ServiceName(long key, Dictionary<long, string> names)
+        internal static string ServiceName(long key, Dictionary<long, string> names)
         {
             return names.TryGetValue(key, out string name) ? name :
                 "不明(" + (key >> 32 & 0xFFFF) + "-" + (key >> 16 & 0xFFFF) + "-" + (key & 0xFFFF) + ")";
@@ -395,8 +395,8 @@ namespace EdcbLogMcp
 
         // 指定の無い条件は、JSON に出さない(null の項目は出力されない)
         internal static bool? TrueOrNull(bool value) { return value ? true : (bool?)null; }
-        static string NullIfEmpty(string value) { return string.IsNullOrEmpty(value) ? null : value; }
-        static List<string> NullIfEmpty(IEnumerable<string> values)
+        internal static string NullIfEmpty(string value) { return string.IsNullOrEmpty(value) ? null : value; }
+        internal static List<string> NullIfEmpty(IEnumerable<string> values)
         {
             List<string> list = values.ToList();
             return list.Count == 0 ? null : list;
