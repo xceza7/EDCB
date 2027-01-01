@@ -133,7 +133,7 @@ namespace EdcbLogMcp
                         reserved = reserve == null ? null : new { reserveId = reserve.ReserveID, enabled = reserve.RecSetting.IsEnable, warning = ReserveTools.Warning(reserve) },
                         recorded = index == null ? null : ReserveListTools.DescribeRecorded(ReserveListTools.FindRecorded(index, e.ShortInfo.event_name, e)),
                         description = includeDescription ? Out.Cut(e.ShortInfo.text_char, 400) : null,
-                        detail = includeDetail ? Detail(e) : null,
+                        detail = includeDetail ? Out.Detail(e.ExtInfo?.text_char) : null,
                     };
                 }).ToList();
 
@@ -194,16 +194,6 @@ namespace EdcbLogMcp
             bool IsMain(EpgEventInfo e) { return e.EventGroupInfo == null || ReserveListTools.SharedEventKeys(e).Contains(ReserveListTools.EventKey(e)); }
             HashSet<ulong> mains = list.Where(IsMain).Select(ReserveListTools.EventKey).ToHashSet();
             return list.Where(e => IsMain(e) || !ReserveListTools.SharedEventKeys(e).Any(mains.Contains));
-        }
-
-        /// <summary>詳細情報の長さの上限。EpgTimer が DB に保存する長さと同じで、ふつうは全文が収まる</summary>
-        const int DetailMaxLength = 3000;
-
-        /// <summary>番組の詳細情報(番組内容、出演者など)。無ければ null。改行は LF にそろえる</summary>
-        static string Detail(EpgEventInfo e)
-        {
-            string text = e.ExtInfo?.text_char?.Replace("\r\n", "\n").Trim();
-            return string.IsNullOrEmpty(text) ? null : Out.Cut(text, DetailMaxLength);
         }
 
         /// <summary>

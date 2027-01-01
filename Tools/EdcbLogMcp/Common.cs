@@ -241,6 +241,13 @@ namespace EdcbLogMcp
             return text.Length <= max ? text : text.Substring(0, max) + "…";
         }
 
+        /// <summary>番組の詳細情報(番組内容、出演者など)。無ければ null。改行は LF にそろえる。上限は EpgTimer が DB に保存する長さと同じで、ふつうは全文が収まる</summary>
+        public static string Detail(string text)
+        {
+            text = text?.Replace("\r\n", "\n").Trim();
+            return string.IsNullOrEmpty(text) ? null : Cut(text, 3000);
+        }
+
         public static int Clamp(int value, int min, int max)
         {
             return value < min ? min : (max < value ? max : value);

@@ -260,11 +260,18 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 | 引数 | 内容 |
 |---|---|
 | `title` | 番組名の部分一致(SQL の LIKE)。空白区切りで AND。表記ゆれは吸収しない |
+| `keyword` | 番組名・説明・詳細情報のどれかの部分一致(SQL の LIKE)。空白区切りで AND、`\|` 区切りで OR。表記ゆれは吸収しない |
+| `searchDetail` | `keyword` を、詳細情報からも探す(既定 `true`)。毎回同じ番組紹介に当たって、件数が多すぎる時は `false` |
 | `status` | 状態で絞る |
 | `from` / `to` | 放送日で絞る(`from` 以上、`to` 未満) |
+| `includeDescription` | 説明文も返す(既定 `false`。400文字まで) |
+| `includeDetail` | 詳細情報(番組内容、出演者など)も返す(既定 `false`。3000文字まで) |
 | `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
-返す値: `total`、`offset`、`count`、`nextOffset`、`breakdown`、`results`(`id` `status` `start` `title` `genre`)。新しい順。
+返す値: `total`、`offset`、`count`、`nextOffset`、`breakdown`、`results`(`id` `status` `start` `title` `genre` `description` `detail`)。新しい順。
+
+- 条件は、全てに合うもの(`title` と `keyword` も、両方に合うもの)。
+- `keyword` の対象は、EpgTimer の「録画ログ」タブの検索の「番組名」と「番組内容」と同じ。「コメント」と「録画ファイル名」は、探さない。
 
 ### rec_log_get
 

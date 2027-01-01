@@ -189,13 +189,18 @@ namespace EdcbLogMcp
         }
 
         [McpServerTool(Name = "rec_log_search", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-        [Description("録画ログを、番組名・状態・放送日で検索する(新しい順)。番組名はSQLの部分一致で、表記ゆれは吸収しない。" +
+        [Description("録画ログを、番組名・番組の説明・状態・放送日で検索する(新しい順)。過去のニュースの見出しや、番組の内容から探す時は keyword、番組名だけから探す時は title。" +
+                     "どちらもSQLの部分一致で、表記ゆれは吸収しないので、言い換えを「|」で並べるとよい。" +
                      "表記ゆれを吸収した「同じ番組」の判定は rec_log_check を使う。コメントと録画ファイルのパスは返さない。")]
         public async Task<string> RecLogSearch(
             [Description("番組名に含まれる語。空白で区切ると、全てを含むもの(AND)。省略可")] string title = null,
+            [Description("番組名・説明・詳細情報(番組内容、出演者など)のどれかに含まれる語。空白で区切ると、全てを含むもの。「|」で区切ると、どれかを含むもの。title と両方を指定すると、両方に合うもの。省略可")] string keyword = null,
+            [Description("false で、keyword を、番組名と説明だけから探す。詳細情報の、毎回同じ番組紹介に当たって、件数が多すぎる時に使う。既定 true")] bool searchDetail = true,
             [Description("状態。「録画完了,視聴済み」のように名前で指定(予約済み/録画完了/視聴済み/録画異常/無効登録/不明/放送中止)。省略すると全て")] string status = null,
             [Description("この日以降(例: 2026-12-01)。省略可")] string from = null,
             [Description("この日より前(例: 2026-12-18)。省略可")] string to = null,
+            [Description("true で、番組の説明も返す(既定 false)。keyword で探した時に、どこに当たったかや、ニュースの見出しを見るのに使う")] bool includeDescription = false,
+            [Description("true で、番組の詳細情報(番組内容、出演者など)も返す(既定 false。長いので、説明を見ても分からない時だけ)。無い番組には付かない")] bool includeDetail = false,
             [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
             [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
@@ -218,6 +223,12 @@ namespace EdcbLogMcp
                         where.Append(" AND eei.ShortInfo_event_name LIKE " + name + " ESCAPE '\\'");
                         parameters.Add(new SqlParameter(name, SqlDbType.NVarChar, 400) { Value = Out.LikePattern(word) });
                     }
+                }
+                if (!string.IsNullOrWhiteSpace(keyword))
+                {
+                    string condition = KeywordCondition(keyword, searchDetail, parameters);
+                    if (condition == null) { return Out.Error("keyword に、検索する語がありません。"); }
+                    where.Append(" AND " + condition);
                 }
                 if (mask.HasValue)
                 {
@@ -251,7 +262,7 @@ namespace EdcbLogMcp
                 parameters.Add(new SqlParameter("@offset", SqlDbType.Int) { Value = offset });
                 parameters.Add(new SqlParameter("@limit", SqlDbType.Int) { Value = limit });
                 var rows = await _db.QueryAsync(
-                    "SELECT rl.ID, rl.recodeStatus, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo " + from1 +
+                    "SELECT rl.ID, rl.recodeStatus, eei.start_time, eei.ShortInfo_event_name, eei.ContentInfo, eei.ShortInfo_text_char, eei.ExtInfo_text_char " + from1 +
                     " ORDER BY eei.start_time DESC, rl.ID DESC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY",
                     r => (object)new
                     {
@@ -260,6 +271,8 @@ namespace EdcbLogMcp
                         start = Out.Time(r.GetDateTime(2)),
                         title = r.IsDBNull(3) ? string.Empty : r.GetString(3),
                         genre = Genre.ToNames(Genre.ParseLevel1(r.GetValue(4))),
+                        description = includeDescription && !r.IsDBNull(5) ? Out.Cut(r.GetString(5), 400) : null,
+                        detail = includeDetail && !r.IsDBNull(6) ? Out.Detail(r.GetString(6)) : null,
                     }, ct, parameters.ToArray()).ConfigureAwait(false);
 
                 return Out.Json(new { total, offset, count = rows.Count, nextOffset = Out.NextOffset(total, offset, rows.Count), breakdown, results = rows });
@@ -311,6 +324,30 @@ namespace EdcbLogMcp
             {
                 return Out.Error(ex.Message);
             }
+        }
+
+        /// <summary>
+        /// 番組名・説明・詳細情報(searchDetail の時だけ)のどれかに、検索語を含む条件。空白で区切ると AND、「|」で区切ると OR。検索語が1つも無ければ null。
+        /// 対象の列は、EpgTimer の「録画ログ」タブの検索の「番組名」と「番組内容」と同じ
+        /// </summary>
+        static string KeywordCondition(string keyword, bool searchDetail, List<SqlParameter> parameters)
+        {
+            var columns = new List<string> { "eei.ShortInfo_event_name", "eei.ShortInfo_text_char" };
+            if (searchDetail) { columns.Add("eei.ExtInfo_text_char"); }
+            int n = 0;
+            var groups = new List<string>();
+            foreach (string group in keyword.Split('|', '｜'))
+            {
+                var words = new List<string>();
+                foreach (string word in group.Split(new[] { ' ', '　' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string name = "@k" + n++;
+                    words.Add("(" + string.Join(" OR ", columns.Select(c => c + " LIKE " + name + " ESCAPE '\\'")) + ")");
+                    parameters.Add(new SqlParameter(name, SqlDbType.NVarChar, 400) { Value = Out.LikePattern(word) });
+                }
+                if (words.Count != 0) { groups.Add("(" + string.Join(" AND ", words) + ")"); }
+            }
+            return groups.Count == 0 ? null : "(" + string.Join(" OR ", groups) + ")";
         }
 
         /// <summary>COUNT用に、パラメータを複製する(1つのSqlParameterを2つのコマンドで使い回せないため)</summary>
