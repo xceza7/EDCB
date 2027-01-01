@@ -48,6 +48,7 @@ namespace EdcbLogMcp
             [Description("true で、同じ番組が録画済みのものを除く。どの回か分からないもの(recorded.episodeUnknown)は、除かずに残す。既定 false")] bool excludeRecorded = false,
             [Description("true(既定)で、同じ番組が録画済みかを、録画ログと照合する")] bool checkRecorded = true,
             [Description("true で、番組の説明も返す(既定 false。長いので、必要な時だけ)")] bool includeDescription = false,
+            [Description("true で、番組の詳細情報(番組内容、出演者など)も返す(既定 false)。keyword は詳細情報にも当たるので、なぜ当たったか分からない時や、内容が頼みに合う番組を選ぶ時に使う。利用者には、頼まれた時だけ見せる。詳細情報の無い番組も多く、その時は detail が付かない")] bool includeDetail = false,
             [Description(Out.LimitDescription)] int limit = Out.DefaultLimit,
             [Description(Out.OffsetDescription)] int offset = 0,
             CancellationToken ct = default)
@@ -132,6 +133,7 @@ namespace EdcbLogMcp
                         reserved = reserve == null ? null : new { reserveId = reserve.ReserveID, enabled = reserve.RecSetting.IsEnable, warning = ReserveTools.Warning(reserve) },
                         recorded = index == null ? null : ReserveListTools.DescribeRecorded(ReserveListTools.FindRecorded(index, e.ShortInfo.event_name, e)),
                         description = includeDescription ? Out.Cut(e.ShortInfo.text_char, 400) : null,
+                        detail = includeDetail ? Detail(e) : null,
                     };
                 }).ToList();
 
@@ -192,6 +194,16 @@ namespace EdcbLogMcp
             bool IsMain(EpgEventInfo e) { return e.EventGroupInfo == null || ReserveListTools.SharedEventKeys(e).Contains(ReserveListTools.EventKey(e)); }
             HashSet<ulong> mains = list.Where(IsMain).Select(ReserveListTools.EventKey).ToHashSet();
             return list.Where(e => IsMain(e) || !ReserveListTools.SharedEventKeys(e).Any(mains.Contains));
+        }
+
+        /// <summary>詳細情報の長さの上限。EpgTimer が DB に保存する長さと同じで、ふつうは全文が収まる</summary>
+        const int DetailMaxLength = 3000;
+
+        /// <summary>番組の詳細情報(番組内容、出演者など)。無ければ null。改行は LF にそろえる</summary>
+        static string Detail(EpgEventInfo e)
+        {
+            string text = e.ExtInfo?.text_char?.Replace("\r\n", "\n").Trim();
+            return string.IsNullOrEmpty(text) ? null : Out.Cut(text, DetailMaxLength);
         }
 
         /// <summary>

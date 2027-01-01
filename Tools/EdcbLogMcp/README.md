@@ -159,7 +159,7 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 録画ログには、見た番組・録画した番組の履歴が入っています。AI に調べさせると、その一部が、**AI に渡ります**。AI が外部のサービスなら、そこへ送られます。使う前に、Claude Code や Claude Desktop などの、データの扱いを確認してください。スマホから使う場合(Remote Control)は、ツールの活動を含む会話の記録が、Anthropic のサーバーにも保存されると、公式に説明されています。Antigravity を使う場合は、Google に送られます。
 
-渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文(頼んだ時だけ)と、番組表の検索結果・予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
+渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文と詳細情報(必要な時だけ)と、番組表の検索結果・予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
 
 ## うまく動かないとき
 
@@ -427,7 +427,7 @@ EpgTimerSrv の番組表から、放送が終わっていない番組を探し�
 |---|---|
 | `keyword` | 検索語。空白で区切ると AND、`\|` で区切ると OR。全角・半角と、大文字・小文字は区別しない(サーバーの番組検索と同じ) |
 | `notKeyword` | 除外する語。空白で区切ると、どれかを含む番組を除く |
-| `titleOnly` | 番組名だけを探す(既定 `false`。番組の説明も探す) |
+| `titleOnly` | 番組名だけを探す(既定 `false`。番組の説明と詳細情報も探す) |
 | `regex` | `keyword` と `notKeyword` を正規表現とみなす(既定 `false`)。英数字と記号は半角、カナは全角で書く(サーバーが、番組の側だけを、その形にそろえるため) |
 | `station` | 放送局名の一部。`,` で区切ると、どれか。全角・半角と空白の違いは無視 |
 | `network` | `地デジ` `BS` `CS` `その他`。`,` で区切ると、どれか |
@@ -437,12 +437,14 @@ EpgTimerSrv の番組表から、放送が終わっていない番組を探し�
 | `excludeRecorded` | 同じ番組が録画済みのものを除く(既定 `false`)。`recorded.episodeUnknown` が付くもの(どの回か分からないもの)は、除かずに残す |
 | `checkRecorded` | 録画済みかを、録画ログと照合する(既定 `true`) |
 | `includeDescription` | 説明文も返す(既定 `false`。400文字まで) |
+| `includeDetail` | 詳細情報(番組内容、出演者など)も返す(既定 `false`。3000文字まで) |
 | `limit` / `offset` | 1〜200(既定10) / 既定0 |
 
-条件は、1つ以上必要。返す値: `total`、`offset`、`count`、`excluded`(除いた数 `reserved` `recorded` と、残した数 `keptEpisodeUnknown`)、`breakdown`、`stationCount`(検索した放送局の数)、`recordedError`、`programs`(`id` `start` `durationMinutes` `title` `station` `genre` `pay`(有料放送) `reserved`(`reserveId` `enabled` `warning`) `recorded` `description`)。
+条件は、1つ以上必要。返す値: `total`、`offset`、`count`、`excluded`(除いた数 `reserved` `recorded` と、残した数 `keptEpisodeUnknown`)、`breakdown`、`stationCount`(検索した放送局の数)、`recordedError`、`programs`(`id` `start` `durationMinutes` `title` `station` `genre` `pay`(有料放送) `reserved`(`reserveId` `enabled` `warning`) `recorded` `description` `detail`)。
 
 - `id` は「ネットワーク-TS-サービス-イベント」の番号。
 - 検索する放送局は、`ChSet5.txt` の検索対象(EpgTimer の番組検索で、最初から選ばれている局)。`station` で指定した局が、その中に無ければ、全ての局から探す。それでも無い局が1つでもあれば、エラーにする。
+- `detail` の改行は LF にそろえる。詳細情報の無い番組には、付かない。
 - サブチャンネルなどで同時に放送される同じ番組は、1件にまとめる(EpgTimer の `IsGroupMainEvent` と同じ区別)。
 - `recorded` の照合の規則は、`reserve_list` と同じ。録画ログの SQL Server につながらない時は、`recordedError` を付けて、検索結果だけを返す。`excludeRecorded` の時は、除けないので、エラーにする。
 - サーバーは、正規表現の誤りをエラーにせず、0件とする。そのため、誤りと、サーバーで使えない `\p{…}` など、全角の英数字・記号と半角カナは、検索の前にエラーにする。後読み `(?<=` `(?<!` やオプション `(?i)` は、サーバーが対応していれば使える(VBScript の正規表現を使う EpgTimerSrv では、エラーにする)。
@@ -506,7 +508,7 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 - 値は、全て SQL のパラメータで渡す。連結するのは、固定の文と、整数だけの `IN (…)` のみ。`LIKE` の検索語は、`% _ [ \` をエスケープする。
 - 録画ログの `comment` 列と `recFilePath` 列は、どの SQL でも読まない。`SELECT *` を使うのは、検索条件の表(`EpgSearchKeyInfo`)だけ(後から加わった列が、無いことがあるため)。
 - `READ UNCOMMITTED` で読み、EpgTimer の書き込みを待たせない。
-- 1回に返す件数は、200件まで(`rec_log_check` の候補は50件まで)。説明文は、400文字まで。
+- 1回に返す件数は、200件まで(`rec_log_check` の候補は50件まで)。説明文は、400文字まで。詳細情報は、3000文字まで。
 - SQL Server 側でも守るなら、読み取りだけを許したアカウント(`db_datareader`)で動かす(チェックを付けるには `searchLogResult`、検索条件を変えるには `EpgSearchKeyInfo` と `searchLog` の UPDATE 権限が要る)。
 
 ## 録画済み判定(rec_log_check)の仕様
@@ -519,4 +521,4 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 
 ## 返す情報(個人の記録)
 
-返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、番組表の番組、予約、自動予約登録の条件、(求められた時だけ)説明文と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。
+返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、番組表の番組、予約、自動予約登録の条件、(求められた時だけ)説明文・詳細情報と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。
