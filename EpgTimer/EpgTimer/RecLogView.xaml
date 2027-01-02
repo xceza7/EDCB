@@ -84,7 +84,7 @@
                     <Label DockPanel.Dock="Top" Background="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}">録画ログWindow</Label>
                     <Grid DockPanel.Dock="Top" >
                         <Label Width="50" HorizontalAlignment="Left" Background="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}">表示数</Label>
-                        <TextBox Name="textBox_ResultLimit_RecLogWindow" Margin="50,0,0,0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">50</TextBox>
+                        <TextBox Name="textBox_ResultLimit_RecLogWindow" ToolTip="1ページに表示する件数。0にすると、全てを1ページに表示します" Margin="50,0,0,0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">50</TextBox>
                     </Grid>
                     <ListBox x:Name="listBox_DBLog" />
                 </DockPanel>

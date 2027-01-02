@@ -32,6 +32,15 @@
                 </RichTextBox.ContextMenu>
                 <FlowDocument />
             </RichTextBox>
+            <!-- ウィンドウの下側は、画面の外に出ることがあるので、一覧の上に置く -->
+            <DockPanel DockPanel.Dock="Top" x:Name="panel_Page" Margin="7,3,7,0" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Right" x:Name="panel_PageButtons" Orientation="Horizontal">
+                    <Button x:Name="button_Page_Prev" Content="前へ" Width="50" Click="button_Page_Prev_Click"/>
+                    <TextBlock x:Name="textBlock_Page" MinWidth="80" TextAlignment="Center" VerticalAlignment="Center"/>
+                    <Button x:Name="button_Page_Next" Content="次へ" Width="50" Click="button_Page_Next_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="textBlock_Total" VerticalAlignment="Center"/>
+            </DockPanel>
             <DockPanel DockPanel.Dock="Bottom" x:Name="panel_TrimWord" Height="25" Visibility="Collapsed">
                 <Button DockPanel.Dock="Left"  x:Name="button_TrimWord_Save" Width="100"  Content="保存" Click="button_TrimWord_Save_Click"/>
                 <Button x:Name="button_TrimWord_Test" Content="テスト" Width="100" Click="button_TrimWord_Test_Click" />

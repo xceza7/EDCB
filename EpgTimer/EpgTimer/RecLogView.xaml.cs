@@ -261,6 +261,29 @@ namespace EpgTimer
             return recLogItemList1;
         }
 
+        /// <summary>
+        /// 番組名で検索し、合う録画ログを全て、IDと放送日時だけで、新しい順に返す
+        /// </summary>
+        public List<KeyValuePair<long, DateTime>> getRecLogIDs(string searchWord0, EpgContentInfo epgContentInfo0)
+        {
+            string query1;
+            switch (searchMethod)
+            {
+                case searchMethods.LIKE:
+                    query1 = DB_RecLog.getSearchWordQuery_Like(DB_RecLog.searchColumns.title, DB_RecLog.getSearchWordList(searchWord0));
+                    break;
+                case searchMethods.Contrains:
+                    query1 = DB_RecLog.getSearchWordQuery_Fulltext(DB_RecLog.searchColumns.title, DB_RecLog.getSearchWordList(searchWord0), false);
+                    break;
+                case searchMethods.Freetext:
+                    query1 = DB_RecLog.getSearchWordQuery_Fulltext(DB_RecLog.searchColumns.title, new List<string>() { searchWord0 }, true);
+                    break;
+                default:
+                    throw new NotSupportedException();
+            }
+            return db_RecLog.searchIDs(query1, epgContentInfo0);
+        }
+
         public void Init(MainWindow mainWindow0)
         {
             _mainWindow = mainWindow0;

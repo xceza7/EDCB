@@ -140,9 +140,14 @@ namespace EpgTimer.Common
         public List<RecLogItem> search_Like(SqlCommand cmd0, string searchWord0, RecLogItem.RecodeStatuses recodeStatuse0, searchColumns searchColumn0 = searchColumns.title,
             int count0 = 50, EpgContentInfo epgContentInfo0 = null, bool isNotRatedAfterOnly0 = false)
         {
-            List<string> searchWordList1 = getSearchWordList(searchWord0);
+            string searchWordQuery_Like1 = getSearchWordQuery_Like(searchColumn0, getSearchWordList(searchWord0));
+            return seach(searchWordQuery_Like1, recodeStatuse0, count0, cmd0, epgContentInfo0, isNotRatedAfterOnly0);
+        }
+
+        public static string getSearchWordQuery_Like(searchColumns searchColumn0, List<string> searchWordList0)
+        {
             StringBuilder sb1 = new StringBuilder();
-            foreach (var item1 in searchWordList1)
+            foreach (var item1 in searchWordList0)
             {
                 string likeWord1 = " LIKE " + createTextValue("%" + item1 + "%");
                 List<string> searchWords1 = new List<string>();
@@ -180,7 +185,7 @@ namespace EpgTimer.Common
                 }
                 sb1.Append("(" + sb2.ToString() + ")");
             }
-            return seach(sb1.ToString(), recodeStatuse0, count0, cmd0, epgContentInfo0, isNotRatedAfterOnly0);
+            return sb1.ToString();
         }
 
         /// <summary>
@@ -468,6 +473,52 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
+        /// 検索に合う録画ログを全て、IDと放送日時だけで、新しい順に返す。
+        /// 番組情報の大きい列は読まないので、件数が多くても速い。表示する分だけを、getItems()で読む
+        /// </summary>
+        /// <param name="searchWordQuery0">getSearchWordQuery_Like()などで作った条件。空なら全件</param>
+        /// <param name="epgContentInfo0">指定すると、ジャンルが一致するものに絞る</param>
+        public List<KeyValuePair<long, DateTime>> searchIDs(string searchWordQuery0, EpgContentInfo epgContentInfo0)
+        {
+            List<KeyValuePair<long, DateTime>> ids1 = new List<KeyValuePair<long, DateTime>>();
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        cmd1.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + ", " +
+                            DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + ", " +
+                            DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ContentInfo +
+                            " FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
+                            " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
+                            (string.IsNullOrEmpty(searchWordQuery0) ? null : " WHERE " + searchWordQuery0) +
+                            " ORDER BY " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + " DESC";
+                        using (SqlDataReader reader1 = cmd1.ExecuteReader())
+                        {
+                            while (reader1.Read())
+                            {
+                                int i1 = 0;
+                                long id1 = (long)reader1[i1++];
+                                DateTime startTime1 = (DateTime)reader1[i1++];
+                                EpgContentInfo genre1 = new EpgContentInfo() { nibbleList = DB_EpgEventInfo.getEpgContentData(reader1, ref i1) };
+                                if (epgContentInfo0 != null && !isGenreMatch(epgContentInfo0, genre1)) { continue; }
+                                ids1.Add(new KeyValuePair<long, DateTime>(id1, startTime1));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                System.Diagnostics.Trace.WriteLine(ex0);
+            }
+
+            return ids1;
+        }
+
+        /// <summary>
         /// ジャンル(大分類)が1つでも一致するか。録画ログ側にジャンル情報が無い時は一致とみなす。
         /// CS用のジャンルは、「スポーツ(CS)」「洋画(CS)」などを大分類とする。「中断情報」などの付属情報は、ジャンルではないので比べない。
         /// Tools/EdcbLogMcp の Genre.IsMatch も、同じ規則にすること
@@ -559,30 +610,53 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
-        /// タイトルの表記ゆれを吸収して、同じ番組とみなせる録画ログを探す（新しい順）。
+        /// タイトルの表記ゆれを吸収して、同じ番組とみなせる録画ログを全て探す（新しい順）。
         /// </summary>
         /// <param name="title0">番組のタイトル（加工していないもの）</param>
         /// <param name="description0">番組の説明。番組名が書き換えられた再放送を見つけるために使う。無ければnull</param>
         /// <param name="epgContentInfo0">指定すると、ジャンルが一致するものに絞る</param>
-        /// <param name="count0">最大件数。0以下は無制限</param>
         /// <param name="possibleItems0">同じ番組とはみなせないが、番組名が似ている録画（似ている順）。別の回のこともある</param>
-        public List<RecLogItem> searchSimilarTitle(string title0, string description0, EpgContentInfo epgContentInfo0, int count0, out List<RecLogItem> possibleItems0)
+        public List<TitleIndexEntry> searchSimilarTitle(string title0, string description0, EpgContentInfo epgContentInfo0, out List<RecLogItem> possibleItems0)
         {
             possibleItems0 = new List<RecLogItem>();
             try
             {
                 TitleKey key1 = TitleMatcher.Parse(title0);
-                if (!key1.IsComparable) { return new List<RecLogItem>(); }
+                if (!key1.IsComparable) { return new List<TitleIndexEntry>(); }
                 using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
                 {
                     sqlConn1.Open();
                     using (SqlCommand cmd1 = sqlConn1.CreateCommand())
                     {
                         List<TitleIndexEntry> same1, possible1;
-                        TitleMatcher.FindForList(key1, description0, epgContentInfo0, loadTitleIndex(cmd1), count0, out same1, out possible1);
-                        List<long> possibleIds1 = possible1.Select(x1 => x1.ID).ToList();
-                        possibleItems0 = getItemsByID(possibleIds1, cmd1).OrderBy(x1 => possibleIds1.IndexOf(x1.ID)).ToList();
-                        return getItemsByID(same1.Select(x1 => x1.ID).ToList(), cmd1);
+                        TitleMatcher.FindForList(key1, description0, epgContentInfo0, loadTitleIndex(cmd1), 0, out same1, out possible1);
+                        possibleItems0 = getItems(possible1.Select(x1 => x1.ID).ToList(), cmd1);
+                        return same1;
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                System.Diagnostics.Trace.WriteLine(ex0);
+            }
+
+            return new List<TitleIndexEntry>();
+        }
+
+        /// <summary>
+        /// 録画ログのIDから、番組情報付きの録画ログを、指定した順に取得する
+        /// </summary>
+        /// <returns>読めなかった時は空</returns>
+        public List<RecLogItem> getItems(List<long> ids0)
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        return getItems(ids0, cmd1);
                     }
                 }
             }
@@ -594,17 +668,23 @@ namespace EpgTimer.Common
             return new List<RecLogItem>();
         }
 
-        /// <summary>
-        /// 録画ログのIDから、番組情報付きの録画ログを新しい順に取得する
-        /// </summary>
-        List<RecLogItem> getItemsByID(List<long> ids0, SqlCommand cmd0)
+        List<RecLogItem> getItems(List<long> ids0, SqlCommand cmd0)
+        {
+            const int count1 = 1000;    // INに並べるIDが多すぎると、SQLServerのエラーになる
+            Dictionary<long, RecLogItem> items1 = new Dictionary<long, RecLogItem>();
+            for (int i1 = 0; i1 < ids0.Count; i1 += count1)
+            {
+                foreach (RecLogItem item1 in getItemsByID(ids0.Skip(i1).Take(count1), cmd0)) { items1[item1.ID] = item1; }
+            }
+            return ids0.Where(x1 => items1.ContainsKey(x1)).Select(x1 => items1[x1]).ToList();
+        }
+
+        List<RecLogItem> getItemsByID(IEnumerable<long> ids0, SqlCommand cmd0)
         {
             List<RecLogItem> itemList1 = new List<RecLogItem>();
-            if (ids0.Count == 0) { return itemList1; }
             cmd0.CommandText = "SELECT * FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
                 " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
-                " WHERE " + TABLE_NAME_ABBR + "." + COLUMN_ID + " IN (" + string.Join(",", ids0) + ")" +
-                " ORDER BY " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + " DESC";
+                " WHERE " + TABLE_NAME_ABBR + "." + COLUMN_ID + " IN (" + string.Join(",", ids0) + ")";
             using (SqlDataReader reader1 = cmd0.ExecuteReader())
             {
                 while (reader1.Read())

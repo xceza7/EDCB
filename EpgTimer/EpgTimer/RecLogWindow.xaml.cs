@@ -42,7 +42,12 @@ namespace EpgTimer
         MainWindow _mainWindow = Application.Current.MainWindow as MainWindow;
         EpgEventInfo _epgEventInfo;
         RecFileInfo _recFileInfo;
-        List<RecLogItem> _resultList = new List<RecLogItem>();
+        /// <summary>検索結果の、全ての録画ログのID（新しい順）。上の欄に出す、選択中の番組は含まない</summary>
+        List<long> _resultIDs = new List<long>();
+        /// <summary>番組名が似ている録画。最初のページだけに表示する</summary>
+        List<RecLogItem> _possibleItems = new List<RecLogItem>();
+        /// <summary>表示しているページ（0から）</summary>
+        int _page = 0;
         MenuItem _menuItem = new MenuItem() { };
         SolidColorBrush _background = new SolidColorBrush(Color.FromRgb(250, 250, 250));
         SolidColorBrush _background_Selected = new SolidColorBrush(Colors.LightYellow);
@@ -179,63 +184,66 @@ namespace EpgTimer
         void search(string searchWord0, RecLogItem selectedRecLogItem = null, EpgContentInfo epgContentInfo0 = null, bool includeSimilarTitles = false,
             string description0 = null)
         {
-            List<RecLogItem> possibleItems1 = new List<RecLogItem>();
-            string selectedItem1 = null;
             string searchWord1 = trimKeyword(searchWord0);
-            int limit1 = Settings.Instance.RecLogWindow_SearchResultLimit;
-            _resultList = _mainWindow.recLogView.getRecLogList(searchWord1, limit1, epgContentInfo0: epgContentInfo0);
+            List<KeyValuePair<long, DateTime>> results1 = _mainWindow.recLogView.getRecLogIDs(searchWord1, epgContentInfo0);
+            _possibleItems = new List<RecLogItem>();
             if (includeSimilarTitles)
             {
                 // キーワード検索では、検索語がつながった形（「…ー選」など）だと、
                 // 「選」の有無や前後の空白が違うだけの同じ番組が見つからないため
-                List<RecLogItem> similarItems1 = _mainWindow.recLogView.db_RecLog.searchSimilarTitle(searchWord0, description0, epgContentInfo0, limit1, out possibleItems1);
-                foreach (RecLogItem similarItem1 in similarItems1)
+                HashSet<long> ids1 = new HashSet<long>(results1.Select(x1 => x1.Key));
+                foreach (TitleIndexEntry similarItem1 in db_RecLog.searchSimilarTitle(searchWord0, description0, epgContentInfo0, out _possibleItems))
                 {
-                    if (!_resultList.Exists(x1 => x1.ID == similarItem1.ID))
-                    {
-                        _resultList.Add(similarItem1);
-                    }
+                    if (ids1.Add(similarItem1.ID)) { results1.Add(new KeyValuePair<long, DateTime>(similarItem1.ID, similarItem1.StartTime)); }
                 }
-                _resultList = _resultList.OrderByDescending(x1 => x1.epgEventInfoR.start_time).ToList();
-                if (0 < limit1 && limit1 < _resultList.Count)
-                {
-                    _resultList.RemoveRange(limit1, _resultList.Count - limit1);
-                }
-                possibleItems1.RemoveAll(x1 => _resultList.Exists(x2 => x2.ID == x1.ID));
+                _possibleItems.RemoveAll(x1 => ids1.Contains(x1.ID));
             }
-            List<string> lines1 = new List<string>();
-            if (0 < _resultList.Count)
+            _resultIDs = results1.OrderByDescending(x1 => x1.Value).Select(x1 => x1.Key).ToList();
+            //
+            string selectedItem1 = null;
+            if (selectedRecLogItem != null && _resultIDs.Remove(selectedRecLogItem.ID))
             {
-                foreach (RecLogItem item in _resultList)
-                {
-                    string line1 = getLine(item);
-                    if (selectedRecLogItem != null && selectedRecLogItem.ID == item.ID)
-                    {
-                        selectedItem1 = line1;
-                    }
-                    else
-                    {
-                        lines1.Add(line1);
-                    }
-                }
+                selectedItem1 = getLine(selectedRecLogItem);
+            }
+            richTextBox_SelectedItem.Visibility = Visibility.Visible;
+            drawText(richTextBox_SelectedItem, new List<string>() { selectedItem1 }, _background_Selected);
+            textBox.Text = searchWord1;
+            if (_resultIDs.Count == 0)
+            {
+                panel_Page.Visibility = Visibility.Collapsed;
+                drawText((selectedItem1 == null) ? new List<string>() { "(NOT FOUND)" } : new List<string>());
+                addPossibleItems(_possibleItems);
             }
             else
             {
-                lines1.Add("(NOT FOUND)");
+                showPage(0);
             }
-            //
-            //if (string.IsNullOrEmpty(selectedItem1))
-            //{
-            //    richTextBox_SelectedItem.Visibility = Visibility.Collapsed;
-            //}
-            //else
-            {
-                richTextBox_SelectedItem.Visibility = Visibility.Visible;
-                drawText(richTextBox_SelectedItem, new List<string>() { selectedItem1 }, _background_Selected);
-            }
-            textBox.Text = searchWord1;
+        }
+
+        /// <summary>
+        /// 検索結果のうち、指定したページの分だけを読んで表示する
+        /// </summary>
+        /// <param name="page0">0から</param>
+        void showPage(int page0)
+        {
+            int limit1 = Settings.Instance.RecLogWindow_SearchResultLimit;
+            int pageSize1 = (0 < limit1) ? limit1 : _resultIDs.Count;
+            int pageCount1 = (_resultIDs.Count - 1) / pageSize1 + 1;
+            _page = Math.Max(0, Math.Min(page0, pageCount1 - 1));
+            List<long> ids1 = _resultIDs.Skip(_page * pageSize1).Take(pageSize1).ToList();
+            List<string> lines1 = db_RecLog.getItems(ids1).Select(x1 => getLine(x1)).ToList();
+            if (lines1.Count == 0) { lines1.Add("(読み込めませんでした)"); }
             drawText(lines1);
-            addPossibleItems(possibleItems1);
+            if (_page == 0) { addPossibleItems(_possibleItems); }
+            richTextBox.ScrollToHome();
+            //
+            int first1 = _page * pageSize1 + 1;
+            textBlock_Total.Text = ((1 < pageCount1) ? first1 + "～" + (first1 + ids1.Count - 1) + " / " : null) + _resultIDs.Count + "件";
+            textBlock_Page.Text = (_page + 1) + " / " + pageCount1 + "ページ";
+            button_Page_Prev.IsEnabled = (0 < _page);
+            button_Page_Next.IsEnabled = (_page < pageCount1 - 1);
+            panel_PageButtons.Visibility = (1 < pageCount1) ? Visibility.Visible : Visibility.Hidden;
+            panel_Page.Visibility = Visibility.Visible;
         }
 
         /// <summary>
@@ -355,7 +363,8 @@ namespace EpgTimer
         {
             menuItem_ChangeStatus_Recorded.IsEnabled = true;
             richTextBox_SelectedItem.Visibility = Visibility.Visible;
-            _resultList.Clear();
+            _resultIDs.Clear();
+            panel_Page.Visibility = Visibility.Collapsed;
             _epgEventInfo = null;
             _recFileInfo = null;
             _selectedRecLogItem = null;
@@ -390,6 +399,7 @@ namespace EpgTimer
                 {
                     drawText(trimWord);
                     richTextBox.IsReadOnly = false;
+                    panel_Page.Visibility = Visibility.Collapsed;   // ページを変えると、編集中のトリムワードが消える
                     panel_TrimWord.Visibility = Visibility.Visible;
                     richTextBox_SelectedItem.Visibility = Visibility.Visible;
                     if (_epgEventInfo != null)
@@ -489,6 +499,16 @@ namespace EpgTimer
             }
         }
 
+        private void button_Page_Prev_Click(object sender, RoutedEventArgs e)
+        {
+            showPage(_page - 1);
+        }
+
+        private void button_Page_Next_Click(object sender, RoutedEventArgs e)
+        {
+            showPage(_page + 1);
+        }
+
         void menuItem_ChangeStatus_Recorded_Click(object sender, RoutedEventArgs e)
         {
             DateTime lastUpdate1 = DateTime.Now;
@@ -548,7 +568,7 @@ namespace EpgTimer
 
         private void richTextBox_ContextMenuOpening(object sender, ContextMenuEventArgs e)
         {
-            if (_recFileInfo != null && 0 < _resultList.Count)
+            if (_recFileInfo != null && 0 < _resultIDs.Count)
             {
                 e.Handled = true;
             }
