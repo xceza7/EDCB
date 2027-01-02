@@ -121,6 +121,7 @@
     <Compile Include="Common\TitleIndex.cs" />
     <Compile Include="Common\Recommender.cs" />
     <Compile Include="Common\DB_RecommendReason.cs" />
+    <Compile Include="Common\DB_RecommendComment.cs" />
     <Compile Include="Common\RecommendSource.cs" />
     <Compile Include="Common\DB_SearchLogNotWord.cs" />
     <Compile Include="Common\DB_SearchLogResult.cs" />
@@ -128,6 +129,7 @@
     <Compile Include="DefineClass\IDBRecord.cs" />
     <Compile Include="DefineClass\ProgramRatingItem.cs" />
     <Compile Include="DefineClass\RecLogItem.cs" />
+    <Compile Include="DefineClass\RecommendCommentItem.cs" />
     <Compile Include="DefineClass\SearchLogItem.cs" />
     <Compile Include="DefineClass\SearchLogResultItem.cs" />
     <Compile Include="RecLogWindow.xaml.cs">

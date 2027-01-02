@@ -38,8 +38,13 @@ namespace EpgTimer.UserCtrlView
 
         ObservableCollection<SearchLogItem> _searchLogItems = new ObservableCollection<SearchLogItem>();
         DB_ProgramRating _db_ProgramRating = new DB_ProgramRating();
-        /// <summary>このタブで評価を変えた回数</summary>
+        DB_RecommendComment _db_RecommendComment = new DB_RecommendComment();
+        /// <summary>このタブで評価かコメントを変えた回数</summary>
         int _ratingChangedCount = 0;
+        /// <summary>「おすすめへのコメント」の欄に表示している番組。欄を出していなければnull</summary>
+        SearchLogResultItem _commentItem = null;
+        /// <summary>コメントを書き換えて、まだ保存していない</summary>
+        bool _isCommentEdited = false;
         /// <summary>
         /// 編集中
         /// </summary>
@@ -143,6 +148,7 @@ namespace EpgTimer.UserCtrlView
             listView_Result.ItemsSource = _searchLogResultItems;
 
             showRecommendReasonColumn(false);
+            textBox_RecommendComment.MaxLength = RecommendCommentItem.COMMENT_MAXLENGTH;
 
             reset_ServiceEditor();
             //
@@ -1062,6 +1068,7 @@ namespace EpgTimer.UserCtrlView
             }
             db_SearchLog.searchTitleByRecLog(logItems0.SelectMany(x1 => x1.resultItems).ToList(), true);
             reflectRatings(logItems0, _db_ProgramRating.loadIndex());
+            reflectRecommendComments(logItems0, _db_RecommendComment.load());
         }
 
         /// <summary>
@@ -1077,6 +1084,77 @@ namespace EpgTimer.UserCtrlView
                 ProgramRatingItem rating1 = index0.find(item1.epgEventInfoR);
                 item1.rating = (rating1 == null) ? null : rating1.ratingBefore;
             }
+        }
+
+        /// <summary>
+        /// 「おすすめ番組」の検索結果に、保存されているコメントを付ける
+        /// </summary>
+        /// <param name="comments0">読めなかった時(null)は、何もしない</param>
+        static void reflectRecommendComments(IEnumerable<SearchLogItem> logItems0, List<RecommendCommentItem> comments0)
+        {
+            if (comments0 == null) { return; }
+            //
+            foreach (var item1 in logItems0.Where(x1 => RecommendSource.isRecommend(x1.epgSearchKeyInfoS)).SelectMany(x1 => x1.resultItems).ToList())
+            {
+                if (item1.isRecommendCommentUnsaved) { continue; }
+                RecommendCommentItem comment1 = comments0.Find(x1 => ProgramRatingItem.isSameBroadcast(x1.epgEventInfo, item1.epgEventInfoR));
+                item1.recommendComment = (comment1 == null) ? null : comment1.comment;
+            }
+        }
+
+        /// <summary>
+        /// おすすめの理由と、コメントの欄を、選択中の番組に合わせる。別の番組に変わる時は、書いている途中のコメントを保存する
+        /// </summary>
+        /// <param name="item0">おすすめの理由が無い番組と、nullの時は隠す</param>
+        void showRecommendComment(SearchLogResultItem item0)
+        {
+            if (item0 != null && item0.recommendReason == null) { item0 = null; }
+            //
+            bool isSame1 = (_commentItem != null && _commentItem.Equals(item0));
+            if (!isSame1) { saveRecommendComment(); }
+            _commentItem = item0;
+            panel_RecommendComment.Visibility = (item0 == null) ? Visibility.Collapsed : Visibility.Visible;
+            string reason1 = (item0 == null) ? string.Empty : "おすすめの理由: " + item0.recommendReason;
+            if (textBox_RecommendReason.Text != reason1) { textBox_RecommendReason.Text = reason1; }    // 文字を選択していることがある
+            // 裏での検索などの後に、同じ番組で呼ばれた時は、書いている途中のコメントを残す
+            if (!isSame1 || !_isCommentEdited) { resetRecommendComment(); }
+        }
+
+        /// <summary>
+        /// コメントの欄を、書き換える前に戻す
+        /// </summary>
+        void resetRecommendComment()
+        {
+            string text1 = (_commentItem == null) ? string.Empty : _commentItem.recommendComment ?? string.Empty;
+            if (textBox_RecommendComment.Text != text1) { textBox_RecommendComment.Text = text1; }
+            _isCommentEdited = (_commentItem != null && _commentItem.isRecommendCommentUnsaved);
+            showRecommendCommentState();
+        }
+
+        void showRecommendCommentState()
+        {
+            bool isFailed1 = (_commentItem != null && _commentItem.isRecommendCommentUnsaved);
+            textBlock_RecommendComment_State.Text = isFailed1 ? "保存失敗" : _isCommentEdited ? "Enterで保存" : null;
+            textBlock_RecommendComment_State.Foreground = isFailed1 ? Brushes.Red : Brushes.Gray;
+        }
+
+        /// <summary>
+        /// 書き換えたコメントを保存する。空にした時は、削除する
+        /// </summary>
+        void saveRecommendComment()
+        {
+            if (_commentItem == null || !_isCommentEdited) { return; }
+            //
+            string text1 = textBox_RecommendComment.Text.Trim();
+            if (_commentItem.isRecommendCommentUnsaved || text1 != (_commentItem.recommendComment ?? string.Empty))
+            {
+                _commentItem.isRecommendCommentUnsaved = !_db_RecommendComment.save(_commentItem.epgEventInfoR, text1, _commentItem.recommendReason,
+                    RecommendSource.findResult(_commentItem.epgEventInfoR, _commentItem.recommendReason));
+                _commentItem.recommendComment = text1;
+                _ratingChangedCount++;
+            }
+            _isCommentEdited = _commentItem.isRecommendCommentUnsaved;
+            showRecommendCommentState();
         }
 
         /// <summary>
@@ -1258,6 +1336,7 @@ namespace EpgTimer.UserCtrlView
         void showSelectedEpg()
         {
             SearchLogResultItem resultItem1 = listView_Result.SelectedItem as SearchLogResultItem;
+            showRecommendComment(resultItem1);
             if (resultItem1 == null)
             {
                 panel_Epg.Visibility = Visibility.Collapsed;
@@ -1394,6 +1473,7 @@ namespace EpgTimer.UserCtrlView
                 showSelectedEpg();
                 return;
             }
+            showRecommendComment(resultItem1);
             FlowDocument doc1 = resultItem1.getFlowDocumentOfEpg(), doc2 = richTextBox_Epg.Document;
             if (new TextRange(doc1.ContentStart, doc1.ContentEnd).Text == new TextRange(doc2.ContentStart, doc2.ContentEnd).Text) { return; }
             //
@@ -1908,6 +1988,7 @@ namespace EpgTimer.UserCtrlView
             if (!IsVisible)
             {
                 toggleButton_ServieEditMode.IsChecked = false;
+                saveRecommendComment();
             }
             else
             {
@@ -1956,6 +2037,8 @@ namespace EpgTimer.UserCtrlView
                     }
                     int ratingChangedCount1 = _ratingChangedCount;
                     ProgramRatingIndex ratingIndex1 = _db_ProgramRating.loadIndex();
+                    List<RecommendCommentItem> comments1 = _db_RecommendComment.load();
+                    reflectRecommendComments(searchLogItems1, comments1);
                     //
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
@@ -1967,12 +2050,15 @@ namespace EpgTimer.UserCtrlView
                         }
                         if (!_bgw_UpdateSearchResults.IsBusy)
                         {
-                            // 評価は、別のタブや他のPCで変わっていることがあるので、毎回付け直す
+                            // 評価とコメントは、別のタブや他のPCで変わっていることがあるので、毎回付け直す
                             if (ratingChangedCount1 != _ratingChangedCount)
                             {
-                                ratingIndex1 = _db_ProgramRating.loadIndex();   // 読んでいる間に、評価が変えられた
+                                ratingIndex1 = _db_ProgramRating.loadIndex();   // 読んでいる間に、変えられた
+                                comments1 = _db_RecommendComment.load();
                             }
                             reflectRatings(_searchLogItems, ratingIndex1);
+                            reflectRecommendComments(_searchLogItems, comments1);
+                            showRecommendComment(listView_Result.SelectedItem as SearchLogResultItem);
                         }
                         //
                         if (_isEpgUpdated || isRecommendInserted1)
@@ -2892,6 +2978,33 @@ namespace EpgTimer.UserCtrlView
             //
             showSelectedEpg();
             deselectHiddenAsRecorded();     // 「全て選択」や範囲選択では、隠した番組も選択される
+        }
+
+        private void textBox_RecommendComment_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            _isCommentEdited = true;
+            textBlock_RecommendComment_Placeholder.Visibility = (textBox_RecommendComment.Text.Length == 0) ? Visibility.Visible : Visibility.Hidden;
+            showRecommendCommentState();
+        }
+
+        private void textBox_RecommendComment_KeyDown(object sender, KeyEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case Key.Enter:
+                    saveRecommendComment();
+                    e.Handled = true;
+                    break;
+                case Key.Escape:
+                    resetRecommendComment();
+                    e.Handled = true;
+                    break;
+            }
+        }
+
+        private void textBox_RecommendComment_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            saveRecommendComment();
         }
 
         private void button_Result_SearchTitleByRecLog_Click(object sender, RoutedEventArgs e)

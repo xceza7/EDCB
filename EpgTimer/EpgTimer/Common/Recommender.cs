@@ -78,6 +78,8 @@ namespace EpgTimer.Common
         public double Score;
         /// <summary>おすすめの理由（画面に出す文）</summary>
         public string Reason;
+        /// <summary>点数の内訳と、手がかりにした番組（1行に1つ）。画面には出さず、コメントと一緒に保存して、選び方を直す時に原因を調べる</summary>
+        public string Scoring;
     }
 
     /// <summary>
@@ -89,6 +91,9 @@ namespace EpgTimer.Common
     /// </summary>
     public static class Recommender
     {
+        /// <summary>選び方の版。選び方や点数の付け方を変えたら、1つ増やす。おすすめへのコメントが、直す前と後のどちらの選び方に対するものかを見分けるために使う</summary>
+        public const int Version = 1;
+
         /// <summary>これ以下の評価は、見たくない番組とみなす。検索ログで、見送る番組としてチェックするのと同じ</summary>
         public const int MaxLowRating = 2;
 
@@ -254,7 +259,11 @@ namespace EpgTimer.Common
 
             // 候補として使う時
             public List<Neighbor> Neighbors;
+            /// <summary>内容の近い、評価の低い番組。点数を下げる</summary>
+            public List<Neighbor> Negatives;
             public double NeighborScore;
+            /// <summary>内容の近さに掛ける、ジャンルの好みの補正</summary>
+            public double GenreFactor;
             /// <summary>内容がほぼ同じ、録画済みの番組</summary>
             public Node SameContent;
             public RecommendKinds? Kind;
@@ -621,6 +630,7 @@ namespace EpgTimer.Common
                 foreach (Node node1 in group1.Skip(1))
                 {
                     node1.Neighbors = group1[0].Neighbors;
+                    node1.Negatives = group1[0].Negatives;
                     node1.NeighborScore = group1[0].NeighborScore;
                     node1.SameContent = group1[0].SameContent;
                 }
@@ -687,8 +697,8 @@ namespace EpgTimer.Common
                 .Select(x1 => x1.OrderByDescending(x2 => Math.Abs(x2.Score)).ThenByDescending(x2 => x2.Node.StartTime).First())
                 .OrderByDescending(x1 => x1.Score).ThenByDescending(x1 => x1.Node.StartTime).ThenBy(x1 => x1.Node.Series, StringComparer.Ordinal).ToList();
             node0.Neighbors = best1.Where(x1 => 0 < x1.Score).Take(MaxPositive).ToList();
-            node0.NeighborScore = node0.Neighbors.Sum(x1 => x1.Score)
-                + Enumerable.Reverse(best1).Where(x1 => x1.Score < 0).Take(MaxNegative).Sum(x1 => x1.Score);
+            node0.Negatives = Enumerable.Reverse(best1).Where(x1 => x1.Score < 0).Take(MaxNegative).ToList();
+            node0.NeighborScore = node0.Neighbors.Sum(x1 => x1.Score) + node0.Negatives.Sum(x1 => x1.Score);
         }
 
         /// <summary>
@@ -733,7 +743,8 @@ namespace EpgTimer.Common
             seriesMap0.TryGetValue(node0.Series, out series1);
             int[] genres1 = node0.Candidate.Genres;
             double lift1 = (genres1.Length == 0) ? 0.5 : genres1.Max(x1 => lifts0.ContainsKey(x1) ? lifts0[x1] : 0.5);
-            double content1 = node0.NeighborScore * Math.Min(1.6, Math.Max(0.3, Math.Sqrt(lift1)));
+            node0.GenreFactor = Math.Min(1.6, Math.Max(0.3, Math.Sqrt(lift1)));
+            double content1 = node0.NeighborScore * node0.GenreFactor;
             if (series1 != null && series1.IsRecent)
             {
                 node0.Kind = RecommendKinds.いつものシリーズ;
@@ -806,6 +817,7 @@ namespace EpgTimer.Common
                         Rank = picked1.Count,
                         Score = node1.Score,
                         Reason = getReason(node1, history1, same1, kind1 == RecommendKinds.いつものシリーズ ? findSameEpisode(node1, missed1) : null, words0, now0),
+                        Scoring = getScoring(node1, history1, words0),
                     });
                 }
             }
@@ -861,6 +873,45 @@ namespace EpgTimer.Common
             return string.Concat(nodes1.Select(x1 => "「" + shorten(x1.Title) + "」" + (x1.History.Rating == null ? "" : "(評価" + x1.History.Rating + ")")))
                 + (nodes1.All(x1 => x1.History.IsRecorded) ? "を録画しているため" : nodes1.All(x1 => x1.History.IsChosen) ? "を録画・予約しているため" : "に近いため")
                 + (words1.Count == 0 ? "" : "（共通の言葉: " + string.Join("、", words1) + "）");
+        }
+
+        /// <summary>
+        /// 点数の内訳。式は setKindAndScore() と同じにすること
+        /// </summary>
+        static string getScoring(Node node0, SeriesHistory series0, string[] words0)
+        {
+            string neighbor1 = "内容の近さ" + toText(node0.NeighborScore), genre1 = " × ジャンルの補正" + toText(node0.GenreFactor);
+            List<string> lines1 = new List<string>();
+            switch (node0.Kind)
+            {
+                case RecommendKinds.いつものシリーズ:
+                    lines1.Add("点数" + toText(node0.Score) + " = " + neighbor1 + genre1 + " + シリーズの好み" + toText(series0.Affinity) + " × 0.5");
+                    break;
+                case RecommendKinds.懐かしい:
+                    lines1.Add("点数" + toText(node0.Score) + " = log(シリーズの重み" + toText(series0.TotalWeight) + " + 1) + " + neighbor1 + " × 3");
+                    break;
+                default:
+                    lines1.Add("点数" + toText(node0.Score) + " = " + neighbor1 + genre1);
+                    break;
+            }
+            lines1.Add("シリーズ名「" + node0.Series + "」" + (series0 == null ? "" : " 録画・予約" + series0.Chosen.Count + "回"
+                + (series0.Ratings.Count == 0 ? "" : " 評価" + string.Join(",", series0.Ratings))));
+            foreach (Neighbor neighbor in node0.Neighbors.Concat(node0.Negatives))
+            {
+                Node node1 = neighbor.Node;
+                List<string> common1 = new List<string>();
+                double raw1;
+                getSimilarity(node0, node1, words0, common1, out raw1);
+                lines1.Add((0 < neighbor.Score ? "+" : "") + toText(neighbor.Score) + " " + node1.StartTime.ToString("yyyy/M/d") + "「" + node1.Title + "」"
+                    + (node1.History.IsRecorded ? "録画" : node1.History.IsChosen ? "予約のみ" : "評価のみ") + (node1.History.Rating == null ? "" : " 評価" + node1.History.Rating)
+                    + " 好みの重み" + toText(node1.Weight) + " 題材の重み" + toText(getTopicWeight(node0, node1)) + " 共通の言葉: " + string.Join("、", common1.Take(10)));
+            }
+            return string.Join("\n", lines1);
+        }
+
+        static string toText(double value0)
+        {
+            return value0.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         static string shorten(string title0)

@@ -45,6 +45,19 @@ namespace EpgTimer.Common
             };
         }
 
+        /// <summary>このEpgTimerで選んだおすすめ。キーはCurrentPgUID()。検索は裏のスレッドで行うので、書き換えずに、丸ごと入れ替える</summary>
+        static Dictionary<ulong, RecommendResult> _results = new Dictionary<ulong, RecommendResult>();
+
+        /// <summary>
+        /// 画面に出ている理由で選んだ時の、点数などを返す
+        /// </summary>
+        /// <returns>無ければnull（前に起動した時や、他のPCで選んだもの）</returns>
+        public static RecommendResult findResult(EpgEventInfo epg0, string reason0)
+        {
+            RecommendResult result1;
+            return _results.TryGetValue(epg0.CurrentPgUID(), out result1) && result1.Reason == reason0 ? result1 : null;
+        }
+
         /// <summary>
         /// おすすめの番組を選ぶ。数秒かかる
         /// </summary>
@@ -75,12 +88,16 @@ namespace EpgTimer.Common
                 HashSet<ulong> reserved1 = new HashSet<ulong>(CommonManager.Instance.DB.ReserveList.Values.Select(x1 => x1.CurrentPgUID()));
                 List<RecommendCandidate> candidates1 = createCandidates(all1.Where(x1 => x1.IsGroupMainEvent && now1 < x1.start_time),
                     reserved1, ratings1, x1 => !matchedKeys1.Contains(x1.CurrentPgUID()));
+                // 予約したものなどは、次からは選ばれないが、前の理由のまま検索結果に残る
+                Dictionary<ulong, RecommendResult> results1 = _results.Where(x1 => now1 < x1.Value.Candidate.StartTime).ToDictionary(x1 => x1.Key, x1 => x1.Value);
                 foreach (RecommendResult result1 in Recommender.Recommend(createHistories(recLog1, ratings1), candidates1, now1))
                 {
                     EpgEventInfo epg1 = (EpgEventInfo)result1.Candidate.Tag;
                     epgs0.Add(epg1);
                     reasons0.Add(epg1, result1.Reason);
+                    results1[epg1.CurrentPgUID()] = result1;
                 }
+                _results = results1;
                 //
                 HashSet<ulong> keys1 = new HashSet<ulong>(epgs0.Select(x1 => x1.CurrentPgUID()));
                 HashSet<ulong> kept1 = new HashSet<ulong>(logItem0.resultItems.Where(x1 => x1.confirmed

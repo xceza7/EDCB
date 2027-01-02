@@ -139,6 +139,7 @@ namespace EpgTimer
             _db_SearchLog.alterTable_SearchKey();
             new DB_ProgramRating().createTableIfNotExists();
             new DB_RecommendReason().createTableIfNotExists();
+            new DB_RecommendComment().createTableIfNotExists();
         }
 
         void updateView()

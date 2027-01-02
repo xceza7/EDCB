@@ -555,6 +555,18 @@
                 </DockPanel>
                 <!-- EPGEventInfo Panel -->
                 <DockPanel DockPanel.Dock="Right" x:Name="panel_Epg" Width="280" Visibility="Collapsed">
+                    <DockPanel DockPanel.Dock="Top" x:Name="panel_RecommendComment" Margin="3" Visibility="Collapsed">
+                        <TextBox DockPanel.Dock="Top" x:Name="textBox_RecommendReason" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" FontFamily="メイリオ" FontSize="11" Foreground="Navy" Margin="0,0,0,6"/>
+                        <DockPanel DockPanel.Dock="Top">
+                            <TextBlock DockPanel.Dock="Left" Text="おすすめへのコメント（試験的）"/>
+                            <TextBlock x:Name="textBlock_RecommendComment_State" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Grid>
+                            <TextBox x:Name="textBox_RecommendComment" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MinHeight="40" MaxHeight="120" TextChanged="textBox_RecommendComment_TextChanged" KeyDown="textBox_RecommendComment_KeyDown" LostKeyboardFocus="textBox_RecommendComment_LostKeyboardFocus" ToolTip="Enterキーか、ほかの場所のクリックで保存します。Escキーで、書く前に戻します。"/>
+                            <!-- 書くと隠す。欄の高さが変わらないよう、場所は残す -->
+                            <TextBlock x:Name="textBlock_RecommendComment_Placeholder" TextWrapping="Wrap" Foreground="Gray" Margin="5,2" IsHitTestVisible="False" Text="おすすめ理由に対しての違和感や要望を書いてください。&#xA;今後のおすすめの改善に活用する予定です。"/>
+                        </Grid>
+                    </DockPanel>
                     <RichTextBox Name="richTextBox_Epg" IsReadOnly="True" ContextMenuOpening="richTextBox_Epg_ContextMenuOpening">
                         <RichTextBox.ContextMenu>
                             <ContextMenu x:Name="menu_Epg">

@@ -31,6 +31,7 @@ Claude Code や Claude Desktop に、日本語で頼みます。
 - 「『○○』の予約を無効にして」「有効に戻して」(予約一覧に残したまま、録画しないようにします。ほかの録画設定は変わりません)
 - 「『○○』の予約を削除して」(元には戻せず、予約し直すことになります。迷う時は、無効にします)
 - 「『テスト番組』の録画ログを、新しい順に10件見せて」
+- 「おすすめ番組に付けたコメントを読んで、選び方の改善点を挙げて」(EpgTimer の検索ログの「おすすめ番組」で、番組に付けたコメントを読みます。読むだけです)
 - 「『テスト番組 #3「題名」』は、どの録画と同じ番組とみなされる?」
 
 一覧や検索結果は、総数と、概要(日時・番組名・放送局など)を、10件ずつ示します。続きは「続きを見せて」、まとめて見たい時は「全部見せて」「30件見せて」のように頼みます。
@@ -159,7 +160,7 @@ Tools\EdcbLogMcp\README.md を読んで、MCP サーバー(edcb-log)の準備を
 
 録画ログには、見た番組・録画した番組の履歴が入っています。AI に調べさせると、その一部が、**AI に渡ります**。AI が外部のサービスなら、そこへ送られます。使う前に、Claude Code や Claude Desktop などの、データの扱いを確認してください。スマホから使う場合(Remote Control)は、ツールの活動を含む会話の記録が、Anthropic のサーバーにも保存されると、公式に説明されています。Antigravity を使う場合は、Google に送られます。
 
-渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文と詳細情報(必要な時だけ)と、番組表の検索結果・予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
+渡るのは、番組名・状態(録画済みなど)・放送日時・ジャンル・番組情報の説明文と詳細情報(必要な時だけ)と、番組表の検索結果・予約一覧・自動予約登録の条件・録画設定(録画フォルダ、録画後バッチのパスを含む)です。「おすすめ番組」に付けたコメントを読ませると、コメントと、その時のおすすめの理由・点数・手がかりにした番組も渡ります。この中には、録画した番組名と、番組に付けた評価が含まれることがあります。録画ログの「コメント」と、録画ファイルのパスは、渡りません。
 
 ## うまく動かないとき
 
@@ -198,6 +199,7 @@ stdio で動く、ローカル専用の MCP サーバーです(標準入出力�
 | `SearchLogTools.cs` | 検索ログのツール(`search_log_list` / `search_log_results` / `search_log_notwords`) |
 | `SearchLogEditTools.cs` | 検索ログの検索条件を変えるツール(`search_log_edit`) |
 | `RecordedCheckTools.cs` | 録画済み判定とチェックのツール(`search_log_check_recorded` / `search_log_mark_checked`) |
+| `RecommendTools.cs` | 「おすすめ番組」へのコメントの一覧(`recommend_comment_list`) |
 | `ReserveTools.cs` | 検索ログの番組の予約(`search_log_reserve`)と、予約の追加の本体 |
 | `ReserveListTools.cs` | 予約一覧と自動予約登録の一覧(`reserve_list` / `auto_add_list`) |
 | `ReserveChangeTools.cs` | 今ある予約の有効/無効と削除(`reserve_set_enabled` / `reserve_delete`) |
@@ -219,7 +221,7 @@ net10.0。パッケージは、`ModelContextProtocol` 2.5.0(net10 / net11 向け
 
 ### 件数と続き
 
-一覧を返すツール(`rec_log_search` `search_log_results` `search_log_check_recorded` `search_log_mark_checked` `reserve_list` `auto_add_list` `program_search`)は、既定で10件を返す。`total`(`search_log_mark_checked` は `matched`)が総数で、続きがある時だけ、次に指定する `offset` が `nextOffset` に入る。既定の件数と上限は、`Common.cs` の `Out.DefaultLimit` と `Out.MaxLimit`。
+一覧を返すツール(`rec_log_search` `search_log_results` `search_log_check_recorded` `search_log_mark_checked` `reserve_list` `auto_add_list` `program_search` `recommend_comment_list`)は、既定で10件を返す。`total`(`search_log_mark_checked` は `matched`)が総数で、続きがある時だけ、次に指定する `offset` が `nextOffset` に入る。既定の件数と上限は、`Common.cs` の `Out.DefaultLimit` と `Out.MaxLimit`。
 
 見せ方は、MCP の `instructions`(`Program.cs`)で、AI に伝える。指示が無ければ、総数と概要を10件ずつ見せ、件数の指示があれば従う。数える時や、条件に合うものを探す・点検する時は、最初の10件だけで答えず、件数の項目か、絞り込みの引数を使うか、`limit` を増やして最後まで調べる。
 
@@ -484,6 +486,22 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 - `matchCount` と `reserves` は、EpgTimer の自動予約登録の一覧と同じく、条件をサーバーで検索して求める。そのため、条件に合えば、手動で入れた予約も含む。無効の登録は、有効とみなして検索する。
 - 検索に失敗した時は `searchFailed` が付き、`matchCount` と `reserves` は出ない。
 
+### recommend_comment_list
+
+検索ログの「おすすめ番組」に付けたコメントを、新しい順に返す。おすすめの選び方(`EpgTimer/EpgTimer/Common/Recommender.cs`)を直す時の資料。
+
+| 引数 | 内容 |
+|---|---|
+| `version` | 選び方の版(`Recommender.Version`)で絞る。省略すると全て |
+| `includeDetail` | 番組の詳細情報も返す(既定 `false`。選び方には使っていない) |
+| `limit` / `offset` | 1〜200(既定10) / 既定0 |
+
+返す値: `total`、`offset`、`count`、`nextOffset`、`byVersion`(版ごとの件数)、`comments`(`id` `comment` `commented` `updated`、コメントした時の `version` `kind` `rank` `score` `reason` `scoring`、番組の `start` `durationMinutes` `station` `title` `genre` `description` `detail`)。
+
+- `scoring` は、点数の式と、手がかりにした番組(近さ、放送日、番組名、評価、重み、共通の言葉)。画面には出ない。
+- `version` `kind` `rank` `score` `scoring` は、コメントした EpgTimer が、その理由で選んだ結果を覚えていない時(起動し直した後の、もう選ばれない番組など)は無い。
+- 表(`recommendComment`)は、EpgTimer が作る。**`Recommender.cs` の選び方や点数の付け方を変えたら、`Recommender.Version` を1つ増やす。**
+
 ### 検索ログの対象
 
 検索ログは、これから放送される番組に、録画すべきものが無いかを確かめるためのもの。放送が終わった番組は、確認しても意味がないので、`search_log_list` の件数にも、`search_log_results` `search_log_check_recorded` の結果にも、既定では含めない。`broadcast=ended`(終わった番組だけ)か `broadcast=all`(全て)で、含める。「放送終了分について調べて」のように、頼まれた時だけ使う。放送が終わった番組の検索結果は、既定では EpgTimer が残します。EpgTimer の検索ログの右クリックメニュー(検索ログ一覧、またはタブのタイトル)で、タブごとに「自動で削除」を有効にした時、または「削除…」を実行した時だけ、そのタブの、放送が終わって30日が過ぎたものが削除されるので、その場合、そのタブで読めるのは直近30日ほどです。
@@ -528,4 +546,4 @@ EpgTimerSrv の自動予約登録を返す。`keywordRules` はキーワード�
 
 ## 返す情報(個人の記録)
 
-返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、番組表の番組、予約、自動予約登録の条件、(求められた時だけ)説明文・詳細情報と録画設定。返さない: コメント、録画ファイルのパス。テストの出力には、番組名などを出さない。
+返す: 番組名、状態、放送日時、ジャンル、放送局 ID・イベント ID、録画ログの ID と更新日時、番組表の番組、予約、自動予約登録の条件、(求められた時だけ)説明文・詳細情報と録画設定、「おすすめ番組」へのコメントと、その時の理由・点数の内訳(手がかりにした番組の評価を含む)。返さない: 録画ログのコメント、評価の表(`programRating`)、録画ファイルのパス。テストの出力には、番組名などを出さない。

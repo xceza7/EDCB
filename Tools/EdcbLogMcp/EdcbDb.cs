@@ -16,7 +16,8 @@ namespace EdcbLogMcp
     ///  ・QueryAsync で発行するのは SELECT だけ。SELECT で始まらない文や、複数の文は、実行しない。
     ///  ・書き込みは MarkCheckedAsync の固定の文だけ(searchLogResult の confirmed を 1 にする)。
     ///  ・値は、全て SQL のパラメータで渡す(文字列の連結で値を埋め込まない)。
-    ///  ・録画ログの「コメント」列(comment)と「録画ファイルのパス」列(recFilePath)は、どのSQLでも読まない。
+    ///  ・録画ログの「コメント」列(recLog の comment)と「録画ファイルのパス」列(recFilePath)は、どのSQLでも読まない。
+    ///    「おすすめ番組」へのコメント(recommendComment の表)は、選び方を直す資料として読む(RecommendTools.cs)。
     ///  ・ロックで EpgTimer の書き込みを待たせないよう、READ UNCOMMITTED で読む。
     /// </summary>
     public sealed class EdcbDb

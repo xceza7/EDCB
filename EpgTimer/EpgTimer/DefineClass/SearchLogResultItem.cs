@@ -144,16 +144,7 @@ namespace EpgTimer.DefineClass
                     new Paragraph(
                         new Run("番組情報がありません。\r\n" + "またはEPGデータが読み込まれていません。")));
             }
-            else if (RecommendSource.isRecommend(this.epgSearchKeyInfo))
-            {
-                if (recommendReason != null)
-                {
-                    Paragraph reason1 = new Paragraph(new Run("おすすめの理由: " + recommendReason)) { Foreground = Brushes.Navy };
-                    if (flowDoc.Blocks.FirstBlock == null) { flowDoc.Blocks.Add(reason1); }
-                    else { flowDoc.Blocks.InsertBefore(flowDoc.Blocks.FirstBlock, reason1); }
-                }
-            }
-            else if (this.epgSearchKeyInfo != null)
+            else if (this.epgSearchKeyInfo != null && !RecommendSource.isRecommend(this.epgSearchKeyInfo))
             {
                 /* 検索ワードをハイライト */
                 bool isRegex1 = (this.epgSearchKeyInfo.regExpFlag == 1);
@@ -732,6 +723,13 @@ namespace EpgTimer.DefineClass
             }
         }
         string _recommendReason = null;
+
+        /// <summary>
+        /// 「おすすめ番組」へのコメント。番組ごとに、検索結果とは別の表に保存する(DB_RecommendComment)。無ければnullか空
+        /// </summary>
+        public string recommendComment { get; set; } = null;
+        /// <summary>コメントを保存できなかった。番組を選び直した時に、書いた内容を残すための印</summary>
+        public bool isRecommendCommentUnsaved { get; set; } = false;
 
         /// <summary>
         ///  ListViewItem Property

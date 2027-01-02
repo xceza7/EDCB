@@ -30,6 +30,7 @@ builder.Services
     .WithTools<ReserveTools>()
     .WithTools<ReserveListTools>()
     .WithTools<ReserveChangeTools>()
-    .WithTools<ProgramTools>();
+    .WithTools<ProgramTools>()
+    .WithTools<RecommendTools>();
 
 await builder.Build().RunAsync();
