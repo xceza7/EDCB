@@ -237,12 +237,16 @@ namespace EpgTimer
             if (_page == 0) { addPossibleItems(_possibleItems); }
             richTextBox.ScrollToHome();
             //
-            int first1 = _page * pageSize1 + 1;
-            textBlock_Total.Text = ((1 < pageCount1) ? first1 + "～" + (first1 + ids1.Count - 1) + " / " : null) + _resultIDs.Count + "件";
-            textBlock_Page.Text = (_page + 1) + " / " + pageCount1 + "ページ";
+            string total1 = _resultIDs.Count + "件";
+            if (1 < pageCount1)
+            {
+                int first1 = _page * pageSize1 + 1;
+                total1 = first1 + "～" + (first1 + ids1.Count - 1) + " / " + total1;
+            }
+            textBlock_Page.Text = total1;
             button_Page_Prev.IsEnabled = (0 < _page);
             button_Page_Next.IsEnabled = (_page < pageCount1 - 1);
-            panel_PageButtons.Visibility = (1 < pageCount1) ? Visibility.Visible : Visibility.Hidden;
+            button_Page_Prev.Visibility = button_Page_Next.Visibility = (1 < pageCount1) ? Visibility.Visible : Visibility.Hidden;
             panel_Page.Visibility = Visibility.Visible;
         }
 
