@@ -49,7 +49,8 @@ namespace EpgTimer.UserCtrlView
             _sortDescriptionDict.Clear();
             foreach (var item in _sortAdornerDict)
             {
-                AdornerLayer.GetAdornerLayer(item.Key).Remove(item.Value);
+                AdornerLayer layer1 = AdornerLayer.GetAdornerLayer(item.Key);
+                if (layer1 != null) { layer1.Remove(item.Value); }      // 列が取り除かれている
             }
             _sortAdornerDict.Clear();
         }

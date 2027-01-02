@@ -495,6 +495,31 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
+        /// 録画ログの全件を、タイトル比較用の情報にして新しい順に返す
+        /// </summary>
+        /// <returns>読めなかったらnull</returns>
+        public List<TitleIndexEntry> loadTitleIndex()
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        return loadTitleIndex(cmd1);
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// 録画ログの全件を、タイトル比較用の情報にして新しい順に返す。
         /// 番組情報の詳細（ExtInfo）など大きい列は読まないので、件数が多くても速く、メモリも少なくて済む。
         /// </summary>
@@ -505,7 +530,11 @@ namespace EpgTimer.Common
                 DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ShortInfo_event_name + ", " +
                 DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ShortInfo_text_char + ", " +
                 DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + ", " +
-                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ContentInfo +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ContentInfo + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_original_network_id + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_transport_stream_id + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_service_id + ", " +
+                DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_event_id +
                 " FROM " + tableName + " " + TABLE_NAME_ABBR + " INNER JOIN " + DB_EpgEventInfo.TABLE_NAME + " " + DB_EpgEventInfo.TABLE_NAME_ABBR +
                 " ON (" + TABLE_NAME_ABBR + "." + COLUMN_epgEventInfoID + "=" + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_ID + ")" +
                 " ORDER BY " + DB_EpgEventInfo.TABLE_NAME_ABBR + "." + DB_EpgEventInfo.COLUMN_start_time + " DESC";
@@ -522,6 +551,7 @@ namespace EpgTimer.Common
                     entry1.Description = (string)reader1[i1++];
                     entry1.StartTime = (DateTime)reader1[i1++];
                     entry1.Genre = new EpgContentInfo() { nibbleList = DB_EpgEventInfo.getEpgContentData(reader1, ref i1) };
+                    entry1.ProgramKey = CommonManager.Create64PgKey((ushort)(int)reader1[i1++], (ushort)(int)reader1[i1++], (ushort)(int)reader1[i1++], (ushort)(int)reader1[i1++]);
                     index1.Add(entry1);
                 }
             }

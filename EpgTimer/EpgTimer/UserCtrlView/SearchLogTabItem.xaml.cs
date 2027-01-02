@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -134,13 +136,70 @@ namespace EpgTimer.UserCtrlView
             listView_serviceEditor_BS.ItemsSource = _serviceList_BS;
             listView_serviceEditor_CS.ItemsSource = _serviceList_CS;
             //
+            // 「おすすめ」は、並べ替えやスクロールをしても動かないよう、一覧とは別に、その上に固定する
+            listBox_Recommend.ItemsSource = new ListCollectionView(_searchLogItems) { Filter = x1 => RecommendSource.isPinned((SearchLogItem)x1) };
+            CollectionViewSource.GetDefaultView(_searchLogItems).Filter = x1 => !RecommendSource.isPinned((SearchLogItem)x1);
             listView_SearchLog.ItemsSource = _searchLogItems;
             listView_Result.ItemsSource = _searchLogResultItems;
+
+            showRecommendReasonColumn(false);
 
             reset_ServiceEditor();
             //
             addMenuItems_OldBroadcasted(listView_SearchLog.ContextMenu);
             addMenuItems_OldBroadcasted(listView_SearchLog.Resources["itemMenu"] as ContextMenu);
+        }
+
+        /// <summary>
+        /// 選択中の検索ログ。「おすすめ」と、一覧の検索ログを、同時に選択することはない
+        /// </summary>
+        List<SearchLogItem> getSelectedLogItems()
+        {
+            return listBox_Recommend.SelectedItems.Cast<SearchLogItem>().Concat(listView_SearchLog.SelectedItems.Cast<SearchLogItem>()).ToList();
+        }
+
+        void clearSelectedLogItem()
+        {
+            listBox_Recommend.SelectedItem = null;
+            listView_SearchLog.SelectedItem = null;
+        }
+
+        /// <summary>
+        /// 一覧での位置に合う並び順。「おすすめ」は数えない
+        /// </summary>
+        int getListOrder(int index0)
+        {
+            return index0 + 1 - _searchLogItems.Take(index0).Count(RecommendSource.isPinned);
+        }
+
+        /// <summary>
+        /// 検索ログを、別の検索ログの位置に移す
+        /// </summary>
+        void moveSearchLogItem(SearchLogItem logItem0, SearchLogItem target0)
+        {
+            int index1 = _searchLogItems.IndexOf(target0);
+            _searchLogItems.Remove(logItem0);
+            _searchLogItems.Insert(index1, logItem0);
+            //
+            logItem0.listOrder = getListOrder(index1);
+            target0.listOrder = getListOrder(_searchLogItems.IndexOf(target0));
+            db_SearchLog.update(new List<SearchLogItem>() { logItem0, target0 });
+            listView_SearchLog.SelectedItem = logItem0;
+        }
+
+        /// <summary>
+        /// このタブに「おすすめ」があれば、別のタブに移す。このタブを削除する時に、チェックなどの状態を残すため。
+        /// 移した先のタブの一覧には、次に表示した時に入る
+        /// </summary>
+        public void moveRecommendTo(long tabID0)
+        {
+            List<SearchLogItem> items1 = _searchLogItems.Where(RecommendSource.isPinned).ToList();
+            foreach (SearchLogItem item1 in items1)
+            {
+                item1.tabID = tabID0;
+                _searchLogItems.Remove(item1);
+            }
+            db_SearchLog.update(items1);
         }
 
         /// <summary>
@@ -246,11 +305,9 @@ namespace EpgTimer.UserCtrlView
 
         public void addSearchLogItem(List<SearchLogItem> searchLogItems0)
         {
-            int listOrder1 = _searchLogItems.Count;
             foreach (var item1 in searchLogItems0)
             {
-                listOrder1++;
-                item1.listOrder = listOrder1;
+                item1.listOrder = getListOrder(_searchLogItems.Count);
                 _searchLogItems.Add(item1);
             }
         }
@@ -389,8 +446,8 @@ namespace EpgTimer.UserCtrlView
                 List<SearchLogItem> failedItems1 = (e.Error == null ? e.Result as List<SearchLogItem> : null) ?? _searchLogItems.ToList();
                 // 検索に失敗した検索ログがある間は「検索済み」にせず、次に表示するときに、もう一度検索する
                 _isEpgUpdated = (0 < failedItems1.Count);
-                listView_SearchLog.SelectedItems.Clear();
                 reflectReserveStatusNow();  // 状態は録画ログから作り直されるので、現在の予約を優先させる
+                refreshSearchResults();
                 reflectRecordedExcluded();  // 検索中に切り替えられていることがある
                 updateResultDB();
                 if (0 < failedItems1.Count)
@@ -613,6 +670,13 @@ namespace EpgTimer.UserCtrlView
             checkBox_Editor_SearchLogName.IsChecked = (logItem0.name == searchKey1.andKey || logItem0.name == getDefaultSearchLogName());
             textBox_Editor_SeachLogName.Text = logItem0.name;
             updateSearchLogName();
+            if (RecommendSource.isPinned(logItem0))
+            {
+                // 検索ワードを変えると「おすすめ」でなくなるので、ほかの条件だけを変えられるようにする
+                checkBox_Editor_SearchLogName.IsChecked = false;
+                textBox_Editor_SeachLogName.Text = logItem0.name;
+                setEditorWordEnabled(false);
+            }
 
             foreach (var item in _serviceList_Tere.Concat(_serviceList_BS).Concat(_serviceList_CS).Concat(_serviceList_1seg).Concat(_serviceList_Other))
             {
@@ -707,7 +771,7 @@ namespace EpgTimer.UserCtrlView
             }
             else
             {
-                listView_SearchLog.SelectedItem = null;
+                clearSelectedLogItem();
                 panel_Editor.Visibility = Visibility.Collapsed;
                 panel_SearchLog.Visibility = Visibility.Visible;
             }
@@ -717,8 +781,19 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
+        /// <summary>
+        /// 検索ログ名と検索ワードを、変えられるようにする
+        /// </summary>
+        void setEditorWordEnabled(bool isEnabled0)
+        {
+            textBox_Editor_AndKey.IsEnabled = isEnabled0;
+            checkBox_Editor_SearchLogName.IsEnabled = isEnabled0;
+            textBox_Editor_SeachLogName.IsEnabled = isEnabled0 && checkBox_Editor_SearchLogName.IsChecked != true;
+        }
+
         void clearEditor()
         {
+            setEditorWordEnabled(true);
             textBox_Editor_SeachLogName.Clear();
             checkBox_Editor_SearchLogName.IsChecked = true;
             textBox_Editor_AndKey.Clear();
@@ -898,10 +973,14 @@ namespace EpgTimer.UserCtrlView
         ErrCode search(SearchLogItem logItem0)
         {
             var epgList1 = new List<EpgEventInfo>();
-            ErrCode err = CommonManager.CreateSrvCtrl().SendSearchPg(new List<EpgSearchKeyInfo>() { logItem0.epgSearchKeyInfoS }, ref epgList1);
+            Dictionary<EpgEventInfo, string> reasons1 = null;
+            ErrCode err = RecommendSource.isRecommend(logItem0.epgSearchKeyInfoS)
+                ? RecommendSource.search(logItem0, ref epgList1, out reasons1)
+                : CommonManager.CreateSrvCtrl().SendSearchPg(new List<EpgSearchKeyInfo>() { logItem0.epgSearchKeyInfoS }, ref epgList1);
             if (err != ErrCode.CMD_SUCCESS) return err;
             //
             List<SearchLogResultItem> resultList1 = new List<SearchLogResultItem>();
+            List<SearchLogResultItem> oldResults1 = logItem0.resultItems.ToList();
             DateTime lastUpdate1 = DateTime.Now;
             logItem0.lastUpdate = lastUpdate1;
             foreach (EpgEventInfo epg1 in epgList1)
@@ -910,7 +989,7 @@ namespace EpgTimer.UserCtrlView
                 if (logItem0.matchFilteringCondition(epg1)) { continue; }
                 //
                 SearchLogResultItem result1 = null;
-                foreach (var item in logItem0.resultItems.Where(x1 => x1.epgEventInfoR.Equals(epg1)))
+                foreach (var item in oldResults1.Where(x1 => x1.epgEventInfoR.Equals(epg1)))
                 {
                     result1 = item;
                     break;
@@ -921,10 +1000,12 @@ namespace EpgTimer.UserCtrlView
                 }
                 else
                 {
-                    logItem0.resultItems.Remove(result1);
+                    oldResults1.Remove(result1);
                     result1.epgSearchKeyInfo = logItem0.epgSearchKeyInfoS;
                     result1.epgEventInfoR = new EpgEventInfoR(epg1, lastUpdate1);
                 }
+                string reason1;
+                if (reasons1 != null && reasons1.TryGetValue(epg1, out reason1)) { result1.recommendReason = reason1; }
                 result1.updateReserveInfo();
                 resultList1.Add(result1);
             }
@@ -932,11 +1013,19 @@ namespace EpgTimer.UserCtrlView
             {
                 return x1.epgEventInfoR.start_time.CompareTo(x2.epgEventInfoR.start_time);
             });
-            logItem0.resultItems.Clear();
-            foreach (var item in resultList1)
+            // 裏で検索している間も、一覧の検索ログは選択できる。入れ替えている途中の検索結果を読まれないよう、画面のスレッドで入れ替える
+            Dispatcher.Invoke(new Action(() =>
             {
-                logItem0.resultItems.Add(item);
-            }
+                // Clear()では、件数を数えるためのイベントの登録が外れない
+                while (0 < logItem0.resultItems.Count)
+                {
+                    logItem0.resultItems.RemoveAt(logItem0.resultItems.Count - 1);
+                }
+                foreach (var item in resultList1)
+                {
+                    logItem0.resultItems.Add(item);
+                }
+            }));
             return ErrCode.CMD_SUCCESS;
         }
 
@@ -1115,11 +1204,29 @@ namespace EpgTimer.UserCtrlView
                     }
                 }
             }
+            showRecommendReasonColumn(_searchLogResultItems.Any(x1 => x1.recommendReason != null));
             List<string> hidden1 = new List<string>();
             if (0 < recordedCount1) { hidden1.Add("録画済み " + recordedCount1 + "件"); }
             if (0 < reservedRerunCount1) { hidden1.Add("予約済みの再放送 " + reservedRerunCount1 + "件"); }
             textBlock_Result_RecordedHidden.Text = (hidden1.Count == 0) ? null : string.Join("、", hidden1) + "を非表示";
             deselectHiddenAsRecorded();
+        }
+
+        /// <summary>
+        /// 「おすすめの理由」の列は、理由のある番組を表示している間だけ出す
+        /// </summary>
+        void showRecommendReasonColumn(bool isShow0)
+        {
+            int index1 = gridView_Result.Columns.IndexOf(gridViewColumn_RecommendReason);
+            if (isShow0 && index1 < 0)
+            {
+                gridView_Result.Columns.Insert(Math.Min(_index_RecommendReasonColumn, gridView_Result.Columns.Count), gridViewColumn_RecommendReason);
+            }
+            else if (!isShow0 && 0 <= index1)
+            {
+                _index_RecommendReasonColumn = index1;      // 列の順番は、ドラッグで変えられる
+                gridView_Result.Columns.RemoveAt(index1);
+            }
         }
 
         /// <summary>
@@ -1166,7 +1273,7 @@ namespace EpgTimer.UserCtrlView
         {
             checkBox_Result_Confirmed.IsChecked = false;
             clear_searchLogResultItems();
-            foreach (SearchLogItem logItem1 in listView_SearchLog.SelectedItems)
+            foreach (SearchLogItem logItem1 in getSelectedLogItems())
             {
                 foreach (var resultItem1 in logItem1.resultItems)
                 {
@@ -1174,6 +1281,150 @@ namespace EpgTimer.UserCtrlView
                 }
             }
             changeVisibility_Resutltems();
+        }
+
+        /// <summary>
+        /// 検索ログの一覧を、DBから読み直したものに入れ替える。見ている途中で表示が消えないよう、選択を残す
+        /// </summary>
+        void replaceSearchLogItems(List<SearchLogItem> logItems0)
+        {
+            List<SearchLogItem> selected1 = getSelectedLogItems();
+            bool isFocused1 = listBox_Recommend.IsKeyboardFocusWithin || listView_SearchLog.IsKeyboardFocusWithin;
+            _isSelectionSyncing = true;
+            try
+            {
+                _searchLogItems.Clear();
+                foreach (var logItem1 in logItems0)
+                {
+                    _searchLogItems.Add(logItem1);
+                }
+                foreach (var logItem1 in logItems0.Where(x1 => selected1.Contains(x1)))
+                {
+                    if (RecommendSource.isPinned(logItem1))
+                    {
+                        listBox_Recommend.SelectedItem = logItem1;
+                    }
+                    else
+                    {
+                        listView_SearchLog.SelectedItems.Add(logItem1);
+                    }
+                }
+            }
+            finally
+            {
+                _isSelectionSyncing = false;
+            }
+            if (selected1.Count == 0) { return; }
+            //
+            refreshSearchResults();
+            if (isFocused1)
+            {
+                focusSelectedRow(0 <= listBox_Recommend.SelectedIndex ? listBox_Recommend : listView_SearchLog);
+            }
+        }
+
+        /// <summary>
+        /// 検索結果の一覧を、選択中の検索ログの、今の検索結果に合わせる。裏での検索や、DBからの読み直しの後に使う。
+        /// 見ている途中で表示が消えないよう、変わった番組だけを入れ替えて、選択、スクロールの位置、並べ替えを残す
+        /// </summary>
+        void refreshSearchResults()
+        {
+            // 編集中は、編集画面で検索した結果が表示されている。サービスの編集中は、検索結果を表示していない
+            if (panel_Editor.Visibility == Visibility.Visible || toggleButton_ServieEditMode.IsChecked == true) { return; }
+            //
+            List<SearchLogResultItem> items1 = getSelectedLogItems().SelectMany(x1 => x1.resultItems).ToList();
+            List<SearchLogResultItem> selected1 = listView_Result.SelectedItems.Cast<SearchLogResultItem>().ToList();
+            bool isFocused1 = listView_Result.IsKeyboardFocusWithin;
+            // 一番上に見えている番組。無くなる時は、その次の番組。先頭を見ている時は、先頭のままにする
+            ScrollViewer scroll1 = findScrollViewer(listView_Result);
+            SearchLogResultItem top1 = (scroll1 == null || scroll1.VerticalOffset < 1) ? null
+                : listView_Result.Items.Cast<SearchLogResultItem>().Skip((int)scroll1.VerticalOffset).FirstOrDefault(x1 => items1.Contains(x1));
+            //
+            _isDeselecting = true;
+            try
+            {
+                for (int i1 = _searchLogResultItems.Count - 1; 0 <= i1; i1--)
+                {
+                    if (!items1.Contains(_searchLogResultItems[i1])) { _searchLogResultItems.RemoveAt(i1); }
+                }
+                for (int i1 = 0; i1 < items1.Count; i1++)
+                {
+                    int index1 = i1;
+                    while (index1 < _searchLogResultItems.Count && !_searchLogResultItems[index1].Equals(items1[i1])) { index1++; }
+                    if (index1 == _searchLogResultItems.Count)
+                    {
+                        _searchLogResultItems.Insert(i1, items1[i1]);
+                        continue;
+                    }
+                    if (index1 != i1) { _searchLogResultItems.Move(index1, i1); }
+                    if (!ReferenceEquals(_searchLogResultItems[i1], items1[i1])) { _searchLogResultItems[i1] = items1[i1]; }
+                }
+                while (items1.Count < _searchLogResultItems.Count) { _searchLogResultItems.RemoveAt(_searchLogResultItems.Count - 1); }
+                //
+                List<SearchLogResultItem> selected2 = selected1.Select(x1 => items1.Find(x2 => x2.Equals(x1))).Where(x1 => x1 != null).ToList();
+                if (!selected2.SequenceEqual(listView_Result.SelectedItems.Cast<SearchLogResultItem>()))
+                {
+                    listView_Result.SelectedItems.Clear();
+                    foreach (var item1 in selected2) { listView_Result.SelectedItems.Add(item1); }
+                }
+            }
+            finally
+            {
+                _isDeselecting = false;
+            }
+            changeVisibility_Resutltems();
+            refreshSelectedEpg();
+            //
+            if (top1 != null)
+            {
+                listView_Result.UpdateLayout();
+                scroll1.ScrollToVerticalOffset(listView_Result.Items.IndexOf(items1.Find(x1 => x1.Equals(top1))));
+            }
+            if (isFocused1) { focusSelectedRow(listView_Result); }
+        }
+
+        /// <summary>
+        /// 番組情報の表示を、今の内容に合わせる。文字を選択していることがあるので、変わっていなければ、そのままにする
+        /// </summary>
+        void refreshSelectedEpg()
+        {
+            SearchLogResultItem resultItem1 = listView_Result.SelectedItem as SearchLogResultItem;
+            if (resultItem1 == null)
+            {
+                showSelectedEpg();
+                return;
+            }
+            FlowDocument doc1 = resultItem1.getFlowDocumentOfEpg(), doc2 = richTextBox_Epg.Document;
+            if (new TextRange(doc1.ContentStart, doc1.ContentEnd).Text == new TextRange(doc2.ContentStart, doc2.ContentEnd).Text) { return; }
+            //
+            double offset1 = richTextBox_Epg.VerticalOffset;
+            richTextBox_Epg.Document = doc1;
+            richTextBox_Epg.ScrollToVerticalOffset(offset1);
+        }
+
+        static ScrollViewer findScrollViewer(DependencyObject parent0)
+        {
+            for (int i1 = 0; i1 < VisualTreeHelper.GetChildrenCount(parent0); i1++)
+            {
+                DependencyObject child1 = VisualTreeHelper.GetChild(parent0, i1);
+                // 列見出しにも、横のスクロール用のものがある
+                ScrollViewer scroll1 = child1 as ScrollViewer;
+                if (scroll1 == null || !scroll1.CanContentScroll) { scroll1 = findScrollViewer(child1); }
+                if (scroll1 != null) { return scroll1; }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 行が作り直されると、キーボードの入力先でなくなるので、選択中の行に戻す
+        /// </summary>
+        static void focusSelectedRow(ListBox list0)
+        {
+            if (list0.SelectedItem == null) { return; }
+            //
+            list0.UpdateLayout();
+            ListBoxItem row1 = list0.ItemContainerGenerator.ContainerFromItem(list0.SelectedItem) as ListBoxItem;
+            if (row1 != null && !row1.IsKeyboardFocusWithin) { row1.Focus(); }
         }
 
         void changeRecordStatus(RecLogItem.RecodeStatuses status0)
@@ -1625,6 +1876,8 @@ namespace EpgTimer.UserCtrlView
             }
         }
         bool _isUpdateView_Doing = false;
+        bool _isSelectionSyncing = false;
+        int _index_RecommendReasonColumn = 0;
 
         SearchLogItem logItem_Edit
         {
@@ -1660,6 +1913,13 @@ namespace EpgTimer.UserCtrlView
             {
                 reflectReserveStatusNow();  // DBの読み直しを待たず、すぐに表示へ反映する
                 reflectRecordedExcluded();  // 別のタブで切り替えられていることがある
+                // 「おすすめ」がどこにも無ければ、最初のタブに用意する。放送局の一覧がまだ無ければ、次に表示した時に行う
+                List<long> recommendServices1 = new List<long>();
+                if (tabItems == null || tabItems.Count == 0 || tabItems[0].Content == this)
+                {
+                    HashSet<ulong> keys1 = RecommendSource.getServiceKeys();
+                    recommendServices1.AddRange(_serviceList_Tere.Concat(_serviceList_BS).Concat(_serviceList_CS).Where(x1 => keys1.Contains(x1.Key)).Select(x1 => (long)x1.Key));
+                }
                 System.Threading.Tasks.Task.Factory.StartNew(() =>
                 {
                     if (isUpdateView_Doing) { return; }
@@ -1667,6 +1927,13 @@ namespace EpgTimer.UserCtrlView
                     //
                     bool isUpdated1 = false;
                     List<SearchLogItem> searchLogItems1 = db_SearchLog.selectByTab(tabInfo.ID);
+                    bool isRecommendInserted1 = false;
+                    if (0 < recommendServices1.Count && !searchLogItems1.Any(x1 => RecommendSource.isPinned(x1) && x1.name == RecommendSource.LogName)
+                        && db_SearchLog.pinRecommend(RecommendSource.createLogItem(tabInfo.ID, recommendServices1), out isRecommendInserted1))
+                    {
+                        searchLogItems1 = db_SearchLog.selectByTab(tabInfo.ID);
+                        isUpdated1 = true;
+                    }
                     if (searchLogItems1.Count != _searchLogItems.Count)
                     {
                         isUpdated1 = true;
@@ -1696,11 +1963,7 @@ namespace EpgTimer.UserCtrlView
                         // 検索結果が消えてしまう(その状態が、そのまま保存される)ので、終わるまで入れ替えない
                         if (isUpdated1 && !_bgw_UpdateSearchResults.IsBusy && !_bgw_UpdateResultDB.IsBusy)
                         {
-                            _searchLogItems.Clear();
-                            foreach (var logItem1 in searchLogItems1)
-                            {
-                                _searchLogItems.Add(logItem1);
-                            }
+                            replaceSearchLogItems(searchLogItems1);
                         }
                         if (!_bgw_UpdateSearchResults.IsBusy)
                         {
@@ -1712,7 +1975,7 @@ namespace EpgTimer.UserCtrlView
                             reflectRatings(_searchLogItems, ratingIndex1);
                         }
                         //
-                        if (_isEpgUpdated)
+                        if (_isEpgUpdated || isRecommendInserted1)
                         {
                             searchAll();
                         }
@@ -1741,7 +2004,7 @@ namespace EpgTimer.UserCtrlView
 
         private void menu_SearchLog_Edit_Click(object sender, RoutedEventArgs e)
         {
-            SearchLogItem logItem_Edit1 = listView_SearchLog.SelectedItem as SearchLogItem;
+            SearchLogItem logItem_Edit1 = getSelectedLogItems().FirstOrDefault();
             setLogItem2Editor(logItem_Edit1);
         }
 
@@ -1860,8 +2123,8 @@ namespace EpgTimer.UserCtrlView
             int index1 = _searchLogItems.IndexOf(logItem_Edit1);
             if (index1 < 0)
             {
+                logItem_Edit1.listOrder = getListOrder(_searchLogItems.Count);
                 _searchLogItems.Add(logItem_Edit1);
-                logItem_Edit1.listOrder = _searchLogItems.Count;
             }
             else if (!ReferenceEquals(_searchLogItems[index1], logItem_Edit1))
             {
@@ -2196,6 +2459,19 @@ namespace EpgTimer.UserCtrlView
             }
         }
 
+        private void listBox_Recommend_KeyDown(object sender, KeyEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case Key.Enter:
+                    setLogItem2Editor(listBox_Recommend.SelectedItem as SearchLogItem);
+                    break;
+                case Key.Escape:
+                    listBox_Recommend.SelectedItem = null;
+                    break;
+            }
+        }
+
         private void listView_Result_KeyDown(object sender, KeyEventArgs e)
         {
             int? rating1;
@@ -2352,7 +2628,7 @@ namespace EpgTimer.UserCtrlView
             List<SearchLogItem> searchLogItems1 = new List<SearchLogItem>();
             foreach (var resultItem1 in resultItems0)
             {
-                foreach (SearchLogItem logItem1 in listView_SearchLog.SelectedItems)
+                foreach (SearchLogItem logItem1 in getSelectedLogItems())
                 {
                     if (logItem1.ID == resultItem1.searchLogItemID)
                     {
@@ -2395,15 +2671,7 @@ namespace EpgTimer.UserCtrlView
             {
                 if (logItem1 != null && logItem1 != _logItem_Drag)
                 {
-                    int index1 = _searchLogItems.IndexOf(logItem1);
-                    _searchLogItems.Remove(_logItem_Drag);
-                    _searchLogItems.Insert(index1, _logItem_Drag);
-                    //
-                    _logItem_Drag.listOrder = index1 + 1;
-                    logItem1.listOrder = _searchLogItems.IndexOf(logItem1) + 1;
-                    db_SearchLog.update(
-                        new List<SearchLogItem>() { _logItem_Drag, logItem1 });
-                    listView_SearchLog.SelectedIndex = index1;
+                    moveSearchLogItem(_logItem_Drag, logItem1);
                 }
             }
             else
@@ -2416,19 +2684,36 @@ namespace EpgTimer.UserCtrlView
         {
             if (e.ChangedButton == MouseButton.Left)
             {
-                SearchLogItem logItem_Edit1 = listView_SearchLog.SelectedItem as SearchLogItem;
+                SearchLogItem logItem_Edit1 = getSelectedLogItems().FirstOrDefault();
                 setLogItem2Editor(logItem_Edit1);
             }
         }
 
         /// <summary>
-        /// キーボードによる選択
+        /// キーボードによる選択。「おすすめ」と一覧の両方で使う
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
         private void listView_SearchLog_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            foreach (SearchLogItem item1 in listView_SearchLog.SelectedItems)
+            if (_isSelectionSyncing) { return; }
+            if (0 < e.AddedItems.Count)
+            {
+                // 「おすすめ」と、一覧の検索ログは、どちらか片方だけを選択できる
+                _isSelectionSyncing = true;
+                if (sender == listBox_Recommend)
+                {
+                    listView_SearchLog.SelectedItem = null;
+                }
+                else
+                {
+                    listBox_Recommend.SelectedItem = null;
+                }
+                _isSelectionSyncing = false;
+            }
+            //
+            List<SearchLogItem> selectedItems1 = getSelectedLogItems();
+            foreach (SearchLogItem item1 in selectedItems1)
             {
                 addLog("SearchLogItem「" + item1.name + "」を選択");
             }
@@ -2441,14 +2726,13 @@ namespace EpgTimer.UserCtrlView
                 reset_ServiceEditor();
             }
             //
-            if (listView_SearchLog.SelectedItem == null)
+            if (selectedItems1.Count == 0)
             {
                 clear_searchLogResultItems();
             }
             else if (toggleButton_ServieEditMode.IsChecked == true)
             {
-                SearchLogItem logItem_Edit1 = listView_SearchLog.SelectedItem as SearchLogItem;
-                setLogItem2Editor(logItem_Edit1, false);
+                setLogItem2Editor(selectedItems1[0], false);
             }
             else
             {
@@ -2841,7 +3125,7 @@ namespace EpgTimer.UserCtrlView
         {
             ContextMenu ctxMenu1 = sender as ContextMenu;
             SearchLogResultItem sri1 = ctxMenu1.DataContext as SearchLogResultItem;
-            SearchLogItem logItem_Edit1 = listView_SearchLog.SelectedItem as SearchLogItem;
+            SearchLogItem logItem_Edit1 = getSelectedLogItems().FirstOrDefault();
             if (logItem_Edit1 == null)
             {
                 MessageBox.Show("SearchLogItem NOT Selected.", "失敗");
@@ -2889,7 +3173,7 @@ namespace EpgTimer.UserCtrlView
 
         private void toggleButton_ServieEditor_Click(object sender, RoutedEventArgs e)
         {
-            listView_SearchLog.SelectedItem = null;
+            clearSelectedLogItem();
         }
 
         private void toggleButton_serviceEditor_All_Click(object sender, RoutedEventArgs e)

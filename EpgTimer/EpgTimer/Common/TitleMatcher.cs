@@ -627,7 +627,7 @@ namespace EpgTimer.Common
         /// <summary>
         /// 空白・記号を除き、英字は小文字、カタカナはひらがなにそろえる
         /// </summary>
-        static string compact(string s0)
+        internal static string compact(string s0)
         {
             StringBuilder sb1 = new StringBuilder(s0.Length);
             foreach (char c1 in s0)

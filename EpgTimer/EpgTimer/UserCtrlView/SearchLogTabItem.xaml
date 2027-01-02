@@ -335,6 +335,44 @@
                             <Button DockPanel.Dock="Left" x:Name="button_SearchLog_AddNew" Width="175" Click="button_SearchLog_AddNew_Click" VerticalAlignment="Stretch">新規追加</Button>
                             <Button x:Name="button_SearchLog_Update" Click="button_SearchLog_Update_Click" VerticalAlignment="Stretch">全て検索</Button>
                         </DockPanel>
+                        <!-- 「おすすめ」。並べ替え・移動・削除・スクロールの対象にせず、一覧の上に固定する -->
+                        <ListBox DockPanel.Dock="Top" x:Name="listBox_Recommend" IsSynchronizedWithCurrentItem="False" HorizontalContentAlignment="Stretch" Background="#FFFDF3" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" KeyDown="listBox_Recommend_KeyDown" SelectionChanged="listView_SearchLog_SelectionChanged">
+                            <ListBox.Resources>
+                                <ContextMenu x:Key="recommendMenu">
+                                    <MenuItem Header="変更 (_C)" Click="menu_SearchLog_Edit_Click" InputGestureText="Enter" />
+                                </ContextMenu>
+                            </ListBox.Resources>
+                            <ListBox.Style>
+                                <Style TargetType="ListBox">
+                                    <Style.Triggers>
+                                        <Trigger Property="HasItems" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="ContextMenu" Value="{DynamicResource recommendMenu}" />
+                                    <Setter Property="Height" Value="24" />
+                                    <Setter Property="Padding" Value="5,0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                                    <Setter Property="ToolTip" Value="録画ログと評価から、好みに合いそうな番組を選ぶ。ダブルクリックで、ジャンルやサービスなどの条件を変えられる" />
+                                    <EventSetter Event="MouseDoubleClick" Handler="listViewItem_SearchLog_MouseDoubleClick" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Path=result_Total, StringFormat=Total {0}}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Path=result_New, StringFormat=New {0}}" Margin="0,0,12,0" />
+                                        <TextBlock Text="★" Foreground="DarkOrange" Margin="0,0,4,0" />
+                                        <TextBlock Text="{Binding Path=name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                         <local:ListViewSrt x:Name="listView_SearchLog" SelectionMode="Extended" ItemsSource="{Binding}" AllowDrop="True" ScrollViewer.HorizontalScrollBarVisibility="Hidden" KeyDown="listView_SearchLog_KeyDown" SelectionChanged="listView_SearchLog_SelectionChanged">
                             <ListView.ContextMenu>
                                 <ContextMenu>
@@ -624,6 +662,11 @@
                             <GridViewColumn DisplayMemberBinding="{Binding Path=tvProgramTitle}" Width="400">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Content="番組名" HorizontalContentAlignment="Left" Tag="tvProgramTitle"/>
+                                </GridViewColumn.Header>
+                            </GridViewColumn>
+                            <GridViewColumn x:Name="gridViewColumn_RecommendReason" DisplayMemberBinding="{Binding Path=recommendReason}" Width="400">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Content="おすすめの理由" HorizontalContentAlignment="Left" Tag="recommendReason"/>
                                 </GridViewColumn.Header>
                             </GridViewColumn>
                             <GridViewColumn DisplayMemberBinding="{Binding Path=networkName}" >

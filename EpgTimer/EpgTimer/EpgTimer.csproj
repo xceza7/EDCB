@@ -119,6 +119,9 @@
     <Compile Include="Common\RegexChecker.cs" />
     <Compile Include="Common\RegexWarning.cs" />
     <Compile Include="Common\TitleIndex.cs" />
+    <Compile Include="Common\Recommender.cs" />
+    <Compile Include="Common\DB_RecommendReason.cs" />
+    <Compile Include="Common\RecommendSource.cs" />
     <Compile Include="Common\DB_SearchLogNotWord.cs" />
     <Compile Include="Common\DB_SearchLogResult.cs" />
     <Compile Include="Common\DB_SearchLogTab.cs" />

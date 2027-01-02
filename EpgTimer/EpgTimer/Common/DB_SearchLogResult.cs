@@ -20,6 +20,7 @@ namespace EpgTimer.Common
 
         DB_EpgEventInfo _db_EpgEventInfo;
         DB_RecLog _db_RecLog;
+        DB_RecommendReason _db_RecommendReason = new DB_RecommendReason();
 
         #region - Constructor -
         #endregion
@@ -202,6 +203,7 @@ namespace EpgTimer.Common
             delete(results_DB1, cmd0);
             _db_EpgEventInfo.delete(
                 results_DB1.Select(x => x.epgEventInfoID), cmd0);
+            _db_RecommendReason.save(logItem0, cmd0);
             //
             // 放送済みの結果は、記録として残したい場合もあるので、タブごとに、設定で有効にした時だけ、自動で削除する
             if (0 <= logItem0.ID && Settings.Instance.RecLog_SearchLog_IsAutoDeleteBroadcasted(logItem0.tabID))

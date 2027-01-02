@@ -41,6 +41,7 @@ namespace EpgTimer.Common
         DB_RecLog _db_RecLog = new DB_RecLog();
         DB_EpgEventInfo _db_EpgEventInfo;
         DB_SearchLogNotWord _db_NotWord = new DB_SearchLogNotWord();
+        DB_RecommendReason _db_RecommendReason = new DB_RecommendReason();
 
         #region - Constructor -
         #endregion
@@ -389,6 +390,7 @@ namespace EpgTimer.Common
                         _db_EpgSearchKeyInfo.delete(logItem0.epgSearchKeyInfoS, cmd1);
                         _db_SearchLogResult.delete(logItem0, cmd1);
                         _db_NotWord.delete(logItem0, cmd1);
+                        _db_RecommendReason.delete(logItem0, cmd1);
                         res1 = base.delete_(logItem0, cmd1);
                     }
                 }
@@ -633,8 +635,80 @@ namespace EpgTimer.Common
                 resultItem1.searchLogItemID = logItem0.ID;
                 _db_SearchLogResult.insert(resultItem1, cmd0);
             }
+            _db_RecommendReason.save(logItem0, cmd0);
 
             return logItem0.ID;
+        }
+
+        /// <summary>
+        /// 「おすすめ番組」を、一覧の上に固定する（並び順を0にする）。固定したものが、どのタブにも無い時だけ変える。
+        /// 検索ワードが「[おすすめ]」の検索ログがあれば、それを使う。無ければ、新しく登録する。名前が違っていれば、合わせる
+        /// </summary>
+        /// <param name="isInserted0">新しく登録した。検索結果はまだ無い</param>
+        /// <returns>変えたらtrue</returns>
+        public bool pinRecommend(SearchLogItem newItem0, out bool isInserted0)
+        {
+            isInserted0 = false;
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlTransaction tran1 = sqlConn1.BeginTransaction())
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        cmd1.Transaction = tran1;
+                        // 他のPCでも同時に登録して、2つにならないようにする
+                        cmd1.CommandText = "SELECT " + TABLE_NAME_ABBR + "." + COLUMN_ID + "," + TABLE_NAME_ABBR + "." + COLUMN_tabID + "," +
+                            TABLE_NAME_ABBR + "." + COLUMN_listOrder + "," + DB_EpgSearchKeyInfo.TABLE_NAME_ABBR + ".andKey," +
+                            TABLE_NAME_ABBR + "." + COLUMN_name +
+                            " FROM " + TABLE_NAME + " " + TABLE_NAME_ABBR + " WITH (TABLOCKX, HOLDLOCK)" +
+                            " INNER JOIN " + DB_EpgSearchKeyInfo.TABLE_NAME + " " + DB_EpgSearchKeyInfo.TABLE_NAME_ABBR +
+                            " ON (" + TABLE_NAME_ABBR + "." + COLUMN_EpgSearchKeyInfoID + "=" + DB_EpgSearchKeyInfo.TABLE_NAME_ABBR + "." + DB_EpgSearchKeyInfo.COLUMN_ID + ")" +
+                            " WHERE " + DB_EpgSearchKeyInfo.TABLE_NAME_ABBR + ".andKey LIKE N'%" + RecommendSource.Keyword.Trim('[', ']') + "%'" +
+                            " ORDER BY " + TABLE_NAME_ABBR + "." + COLUMN_listOrder + "," + TABLE_NAME_ABBR + "." + COLUMN_ID;
+                        long id1 = -1, tabID1 = -1;
+                        int listOrder1 = -1;
+                        string name1 = null;
+                        using (SqlDataReader reader1 = cmd1.ExecuteReader())
+                        {
+                            while (reader1.Read())
+                            {
+                                if (!RecommendSource.isRecommend(new EpgSearchKeyInfo() { andKey = reader1.GetString(3) })) { continue; }
+                                if (0 <= id1) { continue; }     // 並び順が0のものがあれば、先頭に来る
+                                id1 = reader1.GetInt64(0);
+                                tabID1 = reader1.GetInt64(1);
+                                listOrder1 = reader1.GetInt32(2);
+                                name1 = reader1.GetString(4).Trim();
+                            }
+                        }
+                        bool isPinned1 = (listOrder1 == RecommendSource.PinnedListOrder);
+                        if (isPinned1 && name1 == RecommendSource.LogName) { return false; }
+                        if (id1 < 0)
+                        {
+                            insert(newItem0, cmd1);
+                            isInserted0 = true;
+                        }
+                        else
+                        {
+                            // 抜けた分は、後ろの検索ログの並び順を詰める
+                            cmd1.CommandText = (isPinned1 ? null : "UPDATE " + TABLE_NAME + " SET " + COLUMN_listOrder + "=" + COLUMN_listOrder + "-1" +
+                                " WHERE " + COLUMN_tabID + "=" + tabID1 + " AND " + listOrder1 + "<" + COLUMN_listOrder + " AND 1<" + COLUMN_listOrder + ";") +
+                                "UPDATE " + TABLE_NAME + " SET " + COLUMN_listOrder + "=" + RecommendSource.PinnedListOrder + "," +
+                                COLUMN_name + "=" + createTextValue(RecommendSource.LogName, NAME_MAXLENGTH) + " WHERE " + COLUMN_ID + "=" + id1;
+                            cmd1.ExecuteNonQuery();
+                        }
+                        tran1.Commit();
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+                isInserted0 = false;
+                return false;
+            }
         }
 
         public List<SearchLogItem> selectByTab(long tabID0)
@@ -669,6 +743,7 @@ namespace EpgTimer.Common
                             {
                                 item1.resultItems.Add(item);
                             }
+                            _db_RecommendReason.load(item1, cmd1);
                             item1.notWordItem_Replace(_db_NotWord.getNotWordItems(item1, cmd1));
                         }
                     }

@@ -71,6 +71,49 @@ namespace EpgTimer.Common
         }
 
         /// <summary>
+        /// 全ての評価を、番組名・説明・ジャンルと一緒に読む
+        /// </summary>
+        /// <returns>読めなかったらnull</returns>
+        public List<ProgramRatingItem> loadWithProgramInfo()
+        {
+            try
+            {
+                using (SqlConnection sqlConn1 = new SqlConnection(sqlConnStr))
+                {
+                    sqlConn1.Open();
+                    using (SqlCommand cmd1 = sqlConn1.CreateCommand())
+                    {
+                        List<ProgramRatingItem> items1 = new List<ProgramRatingItem>();
+                        cmd1.CommandText = "SELECT " + COLUMNS_ITEM + ", " + DB_EpgEventInfo.COLUMN_ShortInfo_event_name + ", " +
+                            DB_EpgEventInfo.COLUMN_ShortInfo_text_char + ", " + DB_EpgEventInfo.COLUMN_ContentInfo + " FROM " + tableName;
+                        using (SqlDataReader reader1 = cmd1.ExecuteReader())
+                        {
+                            while (reader1.Read())
+                            {
+                                int i1 = 0;
+                                ProgramRatingItem item1 = getItem(reader1, ref i1);
+                                item1.epgEventInfo.ShortInfo = new EpgShortEventInfo()
+                                {
+                                    event_name = (string)reader1[i1++],
+                                    text_char = (string)reader1[i1++],
+                                };
+                                item1.epgEventInfo.ContentInfo = new EpgContentInfo() { nibbleList = DB_EpgEventInfo.getEpgContentData(reader1, ref i1) };
+                                items1.Add(item1);
+                            }
+                        }
+                        return items1;
+                    }
+                }
+            }
+            catch (Exception ex0)
+            {
+                errLog(ex0);
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// 番組の評価を保存する
         /// </summary>
         /// <param name="isAfter0">true:見た後の評価、false:見る前の評価</param>

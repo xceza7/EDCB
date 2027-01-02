@@ -20,6 +20,8 @@ namespace EpgTimer.Common
         public string Description;
         public TitleKey Key;
         public EpgContentInfo Genre;
+        /// <summary>放送局とイベントID(CommonManager.Create64PgKey)</summary>
+        public ulong ProgramKey;
     }
 
     /// <summary>

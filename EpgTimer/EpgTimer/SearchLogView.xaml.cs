@@ -138,6 +138,7 @@ namespace EpgTimer
             }
             _db_SearchLog.alterTable_SearchKey();
             new DB_ProgramRating().createTableIfNotExists();
+            new DB_RecommendReason().createTableIfNotExists();
         }
 
         void updateView()
@@ -247,6 +248,7 @@ namespace EpgTimer
                     }
                     else if (MessageBox.Show("タブに登録した全データが削除されます。\nよろしいですか？", "タブの削除", MessageBoxButton.OKCancel, MessageBoxImage.Exclamation, MessageBoxResult.Cancel) == MessageBoxResult.OK)
                     {
+                        searchLogTab1.moveRecommendTo(_searchLogTabs.First(x1 => x1 != searchLogTab1).tabInfo.ID);
                         searchLogTab1.deleteSearchLogItem_All();
                         _db_SearchLogTab.delete(searchLogTab1.tabInfo.ID);
                         _searchLogTabs.Remove(searchLogTab1);

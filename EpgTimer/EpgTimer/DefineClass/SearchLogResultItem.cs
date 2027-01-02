@@ -144,6 +144,15 @@ namespace EpgTimer.DefineClass
                     new Paragraph(
                         new Run("番組情報がありません。\r\n" + "またはEPGデータが読み込まれていません。")));
             }
+            else if (RecommendSource.isRecommend(this.epgSearchKeyInfo))
+            {
+                if (recommendReason != null)
+                {
+                    Paragraph reason1 = new Paragraph(new Run("おすすめの理由: " + recommendReason)) { Foreground = Brushes.Navy };
+                    if (flowDoc.Blocks.FirstBlock == null) { flowDoc.Blocks.Add(reason1); }
+                    else { flowDoc.Blocks.InsertBefore(flowDoc.Blocks.FirstBlock, reason1); }
+                }
+            }
             else if (this.epgSearchKeyInfo != null)
             {
                 /* 検索ワードをハイライト */
@@ -705,6 +714,24 @@ namespace EpgTimer.DefineClass
         /// 検索ワードをハイライト
         /// </summary>
         public EpgSearchKeyInfo epgSearchKeyInfo { get; set; } = null;
+
+        /// <summary>
+        /// ListViewItem Property
+        /// 「おすすめ番組」の検索ログで、この番組を選んだ理由。検索結果とは別の表に保存する(DB_RecommendReason)
+        /// </summary>
+        public string recommendReason
+        {
+            get { return this._recommendReason; }
+            set
+            {
+                if (this._recommendReason != value)
+                {
+                    this._recommendReason = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+        string _recommendReason = null;
 
         /// <summary>
         ///  ListViewItem Property
